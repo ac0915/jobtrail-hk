@@ -40,7 +40,7 @@ def test_create_job_rejects_missing_csrf(monkeypatch, jobs_app):
     client = signed_in_client(app)
     response = client.post("/jobs", json={"title": "Engineer", "company": "Example"})
     assert response.status_code == 403
-    assert not any("INSERT INTO public.jobs" in call.args[0] for call in cursor.execute.call_args_list)
+    assert not any("INSERT INTO public.jt_jobs" in call.args[0] for call in cursor.execute.call_args_list)
 
 
 def test_update_job_rejects_mismatched_csrf(monkeypatch, jobs_app):
@@ -49,7 +49,7 @@ def test_update_job_rejects_mismatched_csrf(monkeypatch, jobs_app):
     client = signed_in_client(app, csrf_header="different-token")
     response = client.patch("/jobs/12", json={"notes": "updated"})
     assert response.status_code == 403
-    assert not any("UPDATE public.jobs" in call.args[0] for call in cursor.execute.call_args_list)
+    assert not any("UPDATE public.jt_jobs" in call.args[0] for call in cursor.execute.call_args_list)
 
 
 def test_delete_job_accepts_matching_csrf(monkeypatch, jobs_app):
@@ -59,7 +59,7 @@ def test_delete_job_accepts_matching_csrf(monkeypatch, jobs_app):
     client = signed_in_client(app, csrf_header=TOKEN)
     response = client.delete("/jobs/12")
     assert response.status_code == 200
-    delete_call = next(call for call in cursor.execute.call_args_list if "DELETE FROM public.jobs" in call.args[0])
+    delete_call = next(call for call in cursor.execute.call_args_list if "DELETE FROM public.jt_jobs" in call.args[0])
     assert delete_call.args[1] == [12, 7]
 
 
