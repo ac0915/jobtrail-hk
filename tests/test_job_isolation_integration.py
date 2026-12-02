@@ -1,4 +1,4 @@
-"""Real PostgreSQL authorization and per-user URL uniqueness tests."""
+"""Real PostgreSQL authorization and per-user URL uniqueness tests (jt_jobs)."""
 from contextlib import contextmanager
 
 import pytest
@@ -9,22 +9,15 @@ from psycopg import connect, errors
 import app.auth_routes as auth
 import app.jobs as jobs
 from app.accounts import create_user
-from scripts.local_sandbox import DETAIL_COLUMNS, URL_SCOPE_MIGRATION
+from scripts.local_sandbox import apply_jt_jobs
 
 pytestmark = pytest.mark.integration
 
 
-def apply_url_scope(db):
-    db.commit()
-    db.execute(URL_SCOPE_MIGRATION.read_text(encoding='utf-8'))
-    db.commit()
-
-
 @pytest.fixture()
 def browser_pair(db, database_url, monkeypatch):
-    db.execute(DETAIL_COLUMNS)
     db.commit()
-    apply_url_scope(db)
+    apply_jt_jobs(db)
 
     class LocalPool:
         @contextmanager
@@ -140,17 +133,17 @@ def test_updating_to_own_duplicate_url_is_rejected(browser_pair):
     assert first.get('/jobs/' + str(b.json()['id'])).json()['url'] == 'https://example.com/b'
 
 
-def test_database_indexes_enforce_owner_and_legacy_uniqueness(db):
-    db.execute('INSERT INTO public.jobs (title, company, url) VALUES (%s, %s, %s)', ('Legacy', 'Test', 'https://example.com/shared'))
+def test_database_index_enforces_per_account_url_uniqueness(db):
+    apply_jt_jobs(db)
+    first = create_user(db, 'index@example.com', 'password123', reserved_email='owner@example.com')
+    second = create_user(db, 'index2@example.com', 'password123', reserved_email='owner@example.com')
+    insert = 'INSERT INTO public.jt_jobs (title, company, url, user_id) VALUES (%s, %s, %s, %s)'
+    url = 'https://example.com/shared'
+    db.execute(insert, ('Owned', 'Test', url, first['id']))
     db.commit()
-    apply_url_scope(db)
-    account = create_user(db, 'index@example.com', 'password123', reserved_email='owner@example.com')
-    db.execute('INSERT INTO public.jobs (title, company, url, user_id) VALUES (%s, %s, %s, %s)', ('Owned', 'Test', 'https://example.com/shared', account['id']))
+    db.execute(insert, ('Other account', 'Test', url, second['id']))
     db.commit()
     with pytest.raises(errors.UniqueViolation):
-        db.execute('INSERT INTO public.jobs (title, company, url, user_id) VALUES (%s, %s, %s, %s)', ('Duplicate', 'Test', 'https://example.com/shared', account['id']))
+        db.execute(insert, ('Duplicate', 'Test', url, first['id']))
     db.rollback()
-    with pytest.raises(errors.UniqueViolation):
-        db.execute('INSERT INTO public.jobs (title, company, url) VALUES (%s, %s, %s)', ('Duplicate legacy', 'Test', 'https://example.com/shared'))
-    db.rollback()
-    assert db.execute('SELECT COUNT(*) FROM public.jobs').fetchone()[0] == 2
+    assert db.execute('SELECT COUNT(*) FROM public.jt_jobs').fetchone()[0] == 2

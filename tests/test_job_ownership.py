@@ -58,6 +58,7 @@ def test_list_jobs_scopes_by_user(monkeypatch, jobs_app):
     client = client_for(app, User(7))
     assert client.get("/jobs").status_code == 200
     sql, values = cursor.execute.call_args.args
+    assert "FROM public.jt_jobs" in sql
     assert "WHERE user_id = %s" in sql
     assert values == [7]
 
@@ -69,6 +70,7 @@ def test_get_job_scopes_by_user(monkeypatch, jobs_app):
     client = client_for(app, User(7))
     assert client.get("/jobs/12").status_code == 404
     sql, values = cursor.execute.call_args.args
+    assert "FROM public.jt_jobs" in sql
     assert "AND user_id = %s" in sql
     assert values == [12, 7]
 
@@ -80,7 +82,7 @@ def test_create_job_inserts_user_id(monkeypatch, jobs_app):
     client = client_for(app, User(7))
     response = client.post("/jobs", json={"title": "Engineer", "company": "Example"})
     assert response.status_code == 200
-    insert_call = next(call for call in cursor.execute.call_args_list if "INSERT INTO public.jobs" in call.args[0])
+    insert_call = next(call for call in cursor.execute.call_args_list if "INSERT INTO public.jt_jobs" in call.args[0])
     sql, values = insert_call.args
     assert "user_id" in sql
     assert 7 in values
@@ -93,13 +95,13 @@ def test_update_and_delete_scope_by_user(monkeypatch, jobs_app):
     client = client_for(app, User(7))
 
     assert client.patch("/jobs/12", json={"notes": "updated"}).status_code == 200
-    update_call = next(call for call in cursor.execute.call_args_list if "UPDATE public.jobs" in call.args[0])
+    update_call = next(call for call in cursor.execute.call_args_list if "UPDATE public.jt_jobs" in call.args[0])
     assert "AND user_id = %s" in update_call.args[0]
     assert 7 in update_call.args[1]
 
     cursor.fetchone.return_value = {"id": 12}
     assert client.delete("/jobs/12").status_code == 200
-    delete_call = next(call for call in cursor.execute.call_args_list if "DELETE FROM public.jobs" in call.args[0])
+    delete_call = next(call for call in cursor.execute.call_args_list if "DELETE FROM public.jt_jobs" in call.args[0])
     assert "AND user_id = %s" in delete_call.args[0]
     assert delete_call.args[1] == [12, 7]
 
@@ -115,7 +117,7 @@ def test_duplicate_check_scopes_by_user(monkeypatch, jobs_app):
     duplicate_call = next(
         call
         for call in cursor.execute.call_args_list
-        if "FROM public.jobs" in call.args[0]
+        if "FROM public.jt_jobs" in call.args[0]
         and "url = %s" in call.args[0]
         and "INSERT INTO" not in call.args[0]
     )
