@@ -9,6 +9,21 @@ from psycopg.conninfo import make_conninfo
 ROOT = Path(__file__).resolve().parents[1]
 DETAIL_COLUMNS = 'ALTER TABLE public.jobs ADD COLUMN IF NOT EXISTS description TEXT, ADD COLUMN IF NOT EXISTS cover_letter TEXT'
 URL_SCOPE_MIGRATION = ROOT / 'db/migrations/002_user_url_scope.sql'
+JT_JOBS_MIGRATION = ROOT / 'db/migrations/006_jt_jobs.sql'
+OWNER_EMAIL = 'antonychanop@gmail.com'
+PLACEHOLDER_HASH = 'scrypt$' + '0' * 32 + '$' + '0' * 64
+
+
+def apply_jt_jobs(conn):
+    """Create jt_jobs with the real 006 migration; it requires the owner account to exist."""
+    conn.execute(DETAIL_COLUMNS)
+    conn.execute(
+        'INSERT INTO public.jt_users (email, password_hash) VALUES (%s, %s) ON CONFLICT (email) DO NOTHING',
+        (OWNER_EMAIL, PLACEHOLDER_HASH),
+    )
+    conn.commit()
+    conn.execute(JT_JOBS_MIGRATION.read_text(encoding='utf-8'))
+    conn.commit()
 
 
 @contextmanager
@@ -24,6 +39,7 @@ def sandbox(password):
             conn.execute(DETAIL_COLUMNS)
             conn.execute((ROOT / 'db/migrations/001_multi_user_expand.sql').read_text(encoding='utf-8'))
             conn.execute(URL_SCOPE_MIGRATION.read_text(encoding='utf-8'))
+            apply_jt_jobs(conn)
         yield connection
     finally:
         with connect(**params, autocommit=True) as conn:

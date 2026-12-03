@@ -182,7 +182,7 @@ def check_duplicate(cur, url, exclude_id=None, user_id=None):
 
     sql = """
         SELECT id, title, company
-        FROM public.jobs
+        FROM public.jt_jobs
         WHERE url = %s
     """
 
@@ -220,7 +220,7 @@ def list_jobs(user: Optional[AuthUser] = Depends(request_user)):
             with conn.cursor(row_factory=dict_row) as cur:
                 sql = f"""
                     SELECT {JOB_COLUMNS}
-                    FROM public.jobs
+                    FROM public.jt_jobs
                 """
                 values = []
                 if user is not None:
@@ -247,7 +247,7 @@ def get_job(job_id: int, user: Optional[AuthUser] = Depends(request_user)):
             with conn.cursor(row_factory=dict_row) as cur:
                 sql = f"""
                     SELECT {JOB_COLUMNS}
-                    FROM public.jobs
+                    FROM public.jt_jobs
                     WHERE id = %s
                 """
                 values = [job_id]
@@ -309,7 +309,7 @@ def create_job(job: JobCreate, request: Request, user: Optional[AuthUser] = Depe
 
                         cur.execute(
                             f"""
-                            INSERT INTO public.jobs
+                            INSERT INTO public.jt_jobs
                                 ({", ".join(columns)})
                             VALUES ({placeholders})
                             RETURNING
@@ -370,7 +370,7 @@ def update_job(job_id: int, job: JobUpdate, request: Request, user: Optional[Aut
             with conn.cursor(row_factory=dict_row) as cur:
                 select_sql = """
                     SELECT id, applied_at
-                    FROM public.jobs
+                    FROM public.jt_jobs
                     WHERE id = %s
                 """
                 select_values = [job_id]
@@ -411,7 +411,7 @@ def update_job(job_id: int, job: JobUpdate, request: Request, user: Optional[Aut
                 )
 
                 update_sql = f"""
-                    UPDATE public.jobs
+                    UPDATE public.jt_jobs
                     SET {set_clause}
                     WHERE id = %s
                 """
@@ -457,7 +457,7 @@ def delete_job(job_id: int, request: Request, user: Optional[AuthUser] = Depends
         with get_pool().connection() as conn:
             with conn.cursor(row_factory=dict_row) as cur:
                 sql = """
-                    DELETE FROM public.jobs
+                    DELETE FROM public.jt_jobs
                     WHERE id = %s
                 """
                 values = [job_id]
