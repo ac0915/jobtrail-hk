@@ -6,9 +6,12 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlparse
+import time
+
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from app.auth_limits import AttemptLimiter, RateLimited
 from app.validation import normalize_url
 from app.paste_parser import build_paste_preview, normalize_paste, split_sections
 
@@ -17,6 +20,30 @@ HKT = timezone(timedelta(hours=8))
 MAX_BYTES = 2_000_000
 FETCH_LIMIT = asyncio.Semaphore(3)
 MAX_PASTE_CHARS = 200_000
+# Repeat previews of one listing should not re-fetch the source: source sites
+# rate-limit and eventually block datacenter IPs that ask too often.
+PREVIEW_CACHE_TTL = 3600
+_preview_cache: dict[str, tuple[float, dict]] = {}
+_import_limiter = AttemptLimiter(limit=30, window=3600)
+
+def require_import_access(request: Request) -> None:
+    """Signed-in users only in multi-user mode, with a per-user import budget.
+
+    The preview endpoint makes the server fetch third-party sites, so leaving
+    it open lets anyone spend the deployment's IP reputation.
+    """
+    from app import jobs
+    from app.auth_routes import _require_csrf, current_user
+
+    user_id = None
+    if jobs.MULTI_USER_ENABLED:
+        user_id = current_user(request).id
+        _require_csrf(request)
+    key = (request.url.path, 'user', user_id) if user_id is not None else (request.url.path, 'client', request.client.host if request.client else 'unknown')
+    try:
+        _import_limiter.check(key)
+    except RateLimited as exc:
+        raise HTTPException(status_code=429, detail='Too many import requests. Try again later.', headers={'Retry-After': str(exc.retry_after)}) from None
 
 class ImportRequest(BaseModel):
     url: str = Field(min_length=1, max_length=8000)
@@ -132,6 +159,8 @@ async def fetch_html(url):
         ) as client:
             async with client.stream('GET', url) as response:
                 if response.status_code != 200:
+                    if response.status_code in (401, 403, 429):
+                        raise HTTPException(status_code=502, detail=f'The source blocked the server request (HTTP {response.status_code}). Paste the page text instead; your link will be kept.')
                     raise HTTPException(status_code=502, detail=f'Could not read source (HTTP {response.status_code}). Redirects are not followed.')
                 if not any(item in response.headers.get('content-type', '').lower() for item in ('text/html', 'application/xhtml+xml')):
                     raise HTTPException(status_code=502, detail='The source did not return HTML.')
@@ -301,18 +330,25 @@ def build_preview(html, url, source, expected_id):
                 missing_required=missing, missing_optional=[key for key in ('location', 'salary') if not job[key]],
                 can_save=not missing, warnings=warnings, saved=False)
 
-@router.post('/preview')
+@router.post('/preview', dependencies=[Depends(require_import_access)])
 async def preview_job(request: ImportRequest):
     url, source, expected_id = supported_target(request.url)
+    cached = _preview_cache.get(url)
+    if cached and time.monotonic() - cached[0] < PREVIEW_CACHE_TTL:
+        return cached[1]
     try:
         html = await asyncio.wait_for(fetch_html(url), timeout=20.0)
     except (httpx.TimeoutException, asyncio.TimeoutError) as exc:
         raise HTTPException(status_code=504, detail='Reading the source job page timed out.') from exc
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail='Could not connect to the source job page.') from exc
-    return build_preview(html, url, source, expected_id)
+    preview = build_preview(html, url, source, expected_id)
+    if len(_preview_cache) >= 128:
+        _preview_cache.clear()
+    _preview_cache[url] = (time.monotonic(), preview)
+    return preview
 
-@router.post('/paste')
+@router.post('/paste', dependencies=[Depends(require_import_access)])
 async def preview_pasted_job(request: PasteRequest):
     try:
         url = normalize_url(request.source_url) if request.source_url else None

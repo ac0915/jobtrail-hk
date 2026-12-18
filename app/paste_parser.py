@@ -2,6 +2,7 @@
 import html
 import re
 import unicodedata
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 MAX_TEXT = 200_000
@@ -9,9 +10,11 @@ MAX_DESCRIPTION = 60_000
 LINK = re.compile(r'\[([^\]\n]+)\]\(https?://[^\n]*\)')
 SALARY = re.compile(r'(?:HK\s*\$|HKD|\$|月薪|每月)\s*\d', re.I)
 DESCRIPTION = {'完整職位描述', '完整职位描述', 'full job description', 'job description', 'jobs description', '工作內容', '职位描述', '職位描述'}
-RESP = {'responsibilities', 'key responsibilities', 'job responsibilities', 'job duties', 'duties', 'what you will do', 'what you’ll do', 'what you will be doing', '工作職責', '工作內容', '職責'}
-REQ = {'requirements', 'job requirements', 'qualifications', 'what you will need', 'what you need', '任職要求', '職位要求', '資格'}
-OTHER = {'benefits', 'fringe benefits', 'how to apply', 'nice to have', 'what we offer', 'company overview', '公司概覽', '福利', '待遇', '技能', 'skills', 'more information', '更多資料', 'location', 'work location', '工作地點', 'shift', 'scheduled weekly hours', 'worker type', 'employment type', 'employee type', '工種', 'd&i statement', 'education', 'experience', 'application question(s)'}
+RESP = {'responsibilities', 'key responsibilities', 'job responsibilities', 'job duties', 'duties', 'what you will do', 'what you’ll do', "what you'll do", 'what you will be doing', '工作職責', '工作內容', '職責'}
+REQ = {'requirements', 'job requirements', 'qualifications', 'technical qualifications', 'what you will need', 'what you need', 'what we’re looking for', "what we're looking for", '任職要求', '職位要求', '資格'}
+OTHER = {'benefits', 'fringe benefits', 'how to apply', 'nice to have', 'what we offer', 'we offer', 'about the role', 'about the job', 'unlock job insights', 'employer questions', 'featured jobs', 'company overview', '公司概覽', '福利', '待遇', '技能', 'skills', 'more information', '更多資料', 'location', 'work location', '工作地點', 'shift', 'scheduled weekly hours', 'worker type', 'employment type', 'employee type', '工種', 'd&i statement', 'education', 'experience', 'application question(s)'}
+# Site chrome from a full-page (Ctrl+A) copy; never a job title or company.
+NAV = {'skip to content', 'jobsdb', 'indeed', 'ctgoodjobs', 'english', 'sign in', 'sign out', 'register', 'employer site', 'job search', 'people search', 'career advice', 'companies', 'graduates', 'new', 'view all jobs', 'featured jobs', 'unlock job insights', 'employer questions', 'explore site'}
 APPLY = {'立即申請', '立即申请', '立即應徵', '透過公司網站應徵', '透過公司網站申請', '通过公司网站申请', '在公司網站申請', 'apply now', 'apply on company site', 'apply on company website', 'apply on employer site', 'apply on employer website'}
 MISSING_PAY = {'未提供薪酬資料', '未提供薪資', '薪酬資料未提供', 'salary not provided', 'pay not provided'}
 FOOTERS = ('our office is at ', 'major stops of company coach', 'personal data collected', 'talent acquisition based on ', 'interested parties ', 'interested applicants ', 'where appropriate, applicants ', 'hkex is committed as an equal opportunity employer', 'a three-year employment contract ', 'remuneration will ', 'we offer attractive ', 'fringe benefits to ')
@@ -31,14 +34,20 @@ def is_salary(value):
     return bool(SALARY.search(unicodedata.normalize('NFKC', value)))
 
 def is_location(value):
-    return bool(re.search(r'hong kong|kowloon|new territories|香港|九龍|新界', value, re.I)) and not bool(re.search(r'\b(?:limited|ltd|company|solutions)\b', value, re.I))
+    return bool(re.search(r'hong kong|kowloon|new territories|\bdistrict\b|香港|九龍|新界|區$', value, re.I)) and not bool(re.search(r'\b(?:limited|ltd|company|solutions)\b', value, re.I))
+
+def clean_company(value):
+    """Drop the logo alt-text suffix copied from a listing page header."""
+    if not value:
+        return value
+    return re.sub(r'\s+logo$', '', value.strip(), flags=re.I) or value
 
 def valid_identity(value):
     k = key(value)
     return (bool(k) and len(value) <= 200 and not is_salary(value)
             and not re.fullmatch(r'\d(?:\.\d)?(?: out of 5(?: stars)?)?', k)
-            and k not in DESCRIPTION | RESP | REQ | OTHER | APPLY
-            and not k.startswith(('http://', 'https://', 'job ref', 'posted on')))
+            and k not in DESCRIPTION | RESP | REQ | OTHER | APPLY | NAV
+            and not k.startswith(('http://', 'https://', 'job ref', 'posted on', 'posted ')))
 
 def split_sections(description):
     parts = {'responsibilities': [], 'requirements': []}
@@ -46,10 +55,16 @@ def split_sections(description):
     for line in (description or '').splitlines():
         k = key(line)
         label = k.split(':', 1)[0].strip()
-        if k in RESP:
+        # Heading and content on one line, e.g. "What You Will Do: Architect …".
+        inline = line.split(':', 1)[1].strip() if ':' in line and label in RESP | REQ else None
+        if k in RESP or label in RESP:
             current = 'responsibilities'
-        elif k in REQ:
+            if inline:
+                parts[current].append(inline)
+        elif k in REQ or label in REQ:
             current = 'requirements'
+            if inline:
+                parts[current].append(inline)
         elif (k in OTHER or label in OTHER or k.startswith(FOOTERS)
               or k.startswith(('job types:', 'pay:'))):
             current = None
@@ -70,7 +85,22 @@ def source_hint(text, source_url=None):
         signals.add('CTgoodjobs')
     return next(iter(signals)) if len(signals) == 1 else None
 
-def build_paste_preview(text, source_url=None):
+def parse_posted(lines, today):
+    """Relative posted date from listing header lines, e.g. 'Posted 11d ago'."""
+    for line in lines:
+        k = key(line)
+        match = re.fullmatch(r'posted(?: on)? (\d+)\s*d\+? ago', k) or re.fullmatch(r'posted(?: on)? (\d+) days? ago', k)
+        if match:
+            return (today - timedelta(days=int(match.group(1)))).isoformat()
+        if k in {'posted today', 'posted just now'}:
+            return today.isoformat()
+        if k == 'posted yesterday':
+            return (today - timedelta(days=1)).isoformat()
+    return None
+
+def build_paste_preview(text, source_url=None, today=None):
+    if today is None:
+        today = datetime.now(timezone(timedelta(hours=8))).date()
     if not text.strip():
         raise ValueError('Please paste some job text.')
     if len(text) > MAX_TEXT:
@@ -132,20 +162,47 @@ def build_paste_preview(text, source_url=None):
             continue
         anchors.append({'start': i, 'title': title, 'company': company, 'location': location,
                         'metadata': metadata, 'kind': kind})
-    if not anchors and 'employer site' in keys and any(k.startswith('report this job') for k in keys):
-        pos = keys.index('employer site')
-        body_start = next((i for i in range(pos + 3, len(keys)) if keys[i] in RESP | REQ), None)
-        pair = names[pos + 1:pos + 3]
-        if body_start is not None and len(pair) == 2 and all(valid_identity(s) for s in pair):
+    if not anchors:
+        # JobsDB listing header: title / company / "View all jobs" / location.
+        # Anchoring here avoids the site navigation a full-page copy starts with.
+        for pos, k in enumerate(keys):
+            if k != 'view all jobs' or pos < 2:
+                continue
+            title, company = names[pos - 2], clean_company(names[pos - 1])
+            if not (valid_identity(title) and valid_identity(company)) or title == company:
+                continue
+            body_start = next((i for i in range(pos + 1, len(keys))
+                               if keys[i] in RESP | REQ | DESCRIPTION
+                               or keys[i].split(':', 1)[0].strip() in RESP | REQ | {'about the role', 'about the job'}), None)
+            if body_start is None:
+                continue
+            metadata = names[pos + 1:body_start]
+            location = next((s for s in metadata if is_location(s) and not is_salary(s)), None)
+            anchors.append(dict(start=body_start - 1, title=title, company=company,
+                                location=location, metadata=metadata, kind='JobsDB'))
+            break
+    if not anchors and any(k.startswith('report this job') for k in keys):
+        # Legacy JobsDB paste shape: "Employer site" directly above the listing.
+        # Skip navigation occurrences, whose next lines are menu items.
+        for pos, k in enumerate(keys):
+            if k != 'employer site':
+                continue
+            pair = names[pos + 1:pos + 3]
+            if len(pair) != 2 or not all(valid_identity(s) for s in pair):
+                continue
+            body_start = next((i for i in range(pos + 3, len(keys)) if keys[i] in RESP | REQ), None)
+            if body_start is None:
+                continue
             metadata = names[pos + 3:body_start]
             location = next((s for s in metadata if is_location(s) and not is_salary(s)), None)
-            anchors.append(dict(start=body_start - 1, title=pair[0], company=pair[1],
+            anchors.append(dict(start=body_start - 1, title=pair[0], company=clean_company(pair[1]),
                                 location=location, metadata=metadata, kind='JobsDB'))
+            break
     warnings = ['請核對辨識結果；儲存前可修改資料。 / Review and edit the extracted details before saving.']
     ambiguous = len(anchors) > 1
     chosen = anchors[0] if anchors and not ambiguous else None
     title = chosen['title'] if chosen else None
-    company = chosen['company'] if chosen else None
+    company = clean_company(chosen['company']) if chosen else None
     if title == company:
         title = None
     location = chosen['location'] if chosen else None
@@ -160,7 +217,7 @@ def build_paste_preview(text, source_url=None):
         start += 1
     end = len(records)
     if chosen:
-        end = next((i for i in range(start, len(keys)) if keys[i].startswith(('舉報職位', '举报职位', 'report job', 'report this job', '職場攻略'))), end)
+        end = next((i for i in range(start, len(keys)) if keys[i] in {'unlock job insights', 'employer questions', 'featured jobs'} or keys[i].startswith(('舉報職位', '举报职位', 'report job', 'report this job', '職場攻略'))), end)
     description = '\n'.join(row[0] for row in records[start:end]) if chosen else text
     metadata = chosen['metadata'] if chosen else []
     salary = None
@@ -189,8 +246,14 @@ def build_paste_preview(text, source_url=None):
     if len(description) > MAX_DESCRIPTION:
         warnings.append('描述超過儲存上限，只保留前 60,000 字元；完整貼文在 raw_text。 / Description truncated to 60,000 characters; full paste is in raw_text.')
     sections = split_sections(description) if chosen else {'responsibilities': None, 'requirements': None}
-    job = dict(title=title, company=company, url=source_url, location=location, salary=salary,
-               source=source, status='saved', notes=None, applied_at=None, posted_at=None,
+    posted_at = parse_posted(names[:end], today) if chosen else None
+    url = source_url
+    if not url:
+        match = re.search(r'https?://[^\s\)"<>]+', text)
+        if match and source_hint(match.group(0)):
+            url = match.group(0).rstrip('.,;')
+    job = dict(title=title, company=company, url=url, location=location, salary=salary,
+               source=source, status='saved', notes=None, applied_at=None, posted_at=posted_at,
                apply_by=None, description=description[:MAX_DESCRIPTION], cover_letter=None, **sections)
     missing = [name for name in ('title', 'company') if not job[name]]
     return dict(result='partial' if missing else 'ready', job=job, source_job_id=None,
