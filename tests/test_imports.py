@@ -278,3 +278,38 @@ def test_content2_is_supported():
     assert "Build AI platforms" in imported["responsibilities"]
     assert "Python and SQL" in imported["requirements"]
     assert "Cloud experience" in imported["description"]
+
+def test_preview_is_cached_per_url(monkeypatch):
+    import asyncio
+
+    from app import imports as imports_module
+
+    calls = []
+
+    async def fake_fetch(url):
+        calls.append(url)
+        return make_html(sample_job())
+
+    monkeypatch.setattr(imports_module, 'fetch_html', fake_fetch)
+    imports_module._preview_cache.clear()
+    request = imports_module.ImportRequest(url=URL)
+    first = asyncio.run(imports_module.preview_job(request))
+    second = asyncio.run(imports_module.preview_job(request))
+    assert first == second
+    assert calls == [URL]
+
+
+def test_import_access_requires_sign_in_in_multi_user_mode(monkeypatch):
+    from types import SimpleNamespace
+
+    from app import imports as imports_module, jobs
+
+    monkeypatch.setattr(jobs, 'MULTI_USER_ENABLED', True)
+    request = SimpleNamespace(
+        cookies={}, headers={}, method='POST',
+        client=SimpleNamespace(host='127.0.0.1'),
+        url=SimpleNamespace(path='/imports/preview'),
+    )
+    with pytest.raises(HTTPException) as error:
+        imports_module.require_import_access(request)
+    assert error.value.status_code == 401

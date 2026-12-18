@@ -82,3 +82,68 @@ def test_length_and_blank_limits():
         build_paste_preview('  ')
     with pytest.raises(ValueError):
         build_paste_preview('x' * 200001)
+
+
+def test_jobsdb_full_page_copy():
+    """Ctrl+A copy of a real JobsDB page: nav first, then the listing."""
+    from datetime import date
+
+    text = '\n'.join([
+        'Skip to content',
+        'Jobsdb',
+        'English',
+        'Sign in',
+        'Employer site',
+        'Job search',
+        'People search',
+        'Career advice',
+        'Companies',
+        'Graduates',
+        'New',
+        'Edvance International Holdings Limited logo',
+        'AI Developer',
+        'Edvance International Holdings Limited',
+        'View all jobs',
+        'Ngau Tau Kok, Kwun Tong District',
+        'Developers/Programmers (Information & Communication Technology)',
+        'Full time',
+        'Sign in and add your expected salary to see matches',
+        'Posted 11d ago',
+        'About the role:',
+        'As an AI Developer, you will embed AI into production applications.',
+        'What You Will Do: Architect the System: Design the backend and API architecture.',
+        'Select the AI Stack: Research foundation models and vector databases.',
+        'Technical Qualifications:',
+        'Python (FastAPI/Django) and JavaScript (Next.js/React).',
+        'We Offer:',
+        'Generous Remuneration',
+        'Unlock job insights',
+        'Employer questions',
+        'Report this job advert',
+        'Featured jobs',
+        'Another Developer',
+        'Other Company Limited',
+        'Copyright © 1998-2026, Jobsdb',
+    ])
+    result = build_paste_preview(text, today=date(2026, 12, 19))
+    job = result['job']
+    assert result['can_save']
+    assert job['title'] == 'AI Developer'
+    assert job['company'] == 'Edvance International Holdings Limited'
+    assert job['location'] == 'Ngau Tau Kok, Kwun Tong District'
+    assert job['salary'] is None
+    assert job['posted_at'] == '2026-12-08'
+    assert job['source'] == 'JobsDB'
+    assert 'About the role' in job['description']
+    assert 'Job search' not in job['description']
+    assert 'Unlock job insights' not in job['description']
+    assert 'Featured jobs' not in job['description']
+    assert 'Architect the System' in job['responsibilities']
+    assert 'Python (FastAPI/Django)' in job['requirements']
+
+
+def test_paste_keeps_source_url_from_blocked_link_import():
+    text = 'Employer site\nDeveloper\nExample Ltd\nHong Kong\nResponsibilities\nBuild apps\nReport this job advert'
+    job = build_paste_preview(text, source_url='https://hk.jobsdb.com/job/96338639')['job']
+    assert job['url'] == 'https://hk.jobsdb.com/job/96338639'
+    assert job['source'] == 'JobsDB'

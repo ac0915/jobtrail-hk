@@ -62,3 +62,16 @@ def test_reset_password_page_calls_reset_password_api():
     assert "JSON.stringify({" in page
     assert "token: token" in page
     assert "password: document.getElementById('password').value" in page
+
+
+
+def test_bookmarklet_import_contract():
+    with open("web/index.html", encoding="utf-8") as page_file:
+        page = page_file.read()
+    # Bookmarklet runs on the listing page and posts its text to JobTrail;
+    # the receiver only accepts known job-site origins.
+    assert 'id="bookmarklet-link"' in page
+    assert "jobtrail-import" in page
+    assert "https://hk.jobsdb.com" in page
+    assert "importOrigins.has(event.origin)" in page
+    assert "pasteSourceUrl = typeof data.url" in page
