@@ -41,3 +41,53 @@ def test_disabled_mode_hides_auth_routes():
 
 def test_enabled_mode_exposes_auth_routes():
     check_wiring('true', True)
+
+
+def test_healthz_works_in_multi_user_mode():
+    env = os.environ.copy()
+    env['MULTI_USER_ENABLED'] = 'true'
+    code = textwrap.dedent('''
+        from unittest.mock import patch
+        with patch('dotenv.load_dotenv'):
+            import main
+        from fastapi.testclient import TestClient
+        response = TestClient(main.app).get('/healthz')
+        assert response.status_code == 200
+        assert response.json() == {'status': 'ok'}
+    ''')
+    result = subprocess.run(
+        [sys.executable, '-c', code],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env, capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_auth_pages_do_not_depend_on_working_directory(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env['PYTHONPATH'] = str(root)
+    env['MULTI_USER_ENABLED'] = 'true'
+    code = textwrap.dedent('''
+        from unittest.mock import patch
+        with patch('dotenv.load_dotenv'):
+            import main
+        from fastapi.testclient import TestClient
+        client = TestClient(main.app)
+        for path in ('/login', '/register'):
+            response = client.get(path)
+            assert response.status_code == 200, (path, response.status_code)
+            assert 'auth-form' in response.text
+    ''')
+    result = subprocess.run(
+        [sys.executable, '-c', code],
+        cwd=tmp_path,
+        env=env, capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_dockerfile_starts_main_app():
+    dockerfile = (Path(__file__).resolve().parents[1] / 'Dockerfile').read_text(encoding='utf-8')
+    assert 'uvicorn main:app' in dockerfile
+    assert 'uvicorn personal:app' not in dockerfile

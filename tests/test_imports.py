@@ -313,3 +313,88 @@ def test_import_access_requires_sign_in_in_multi_user_mode(monkeypatch):
     with pytest.raises(HTTPException) as error:
         imports_module.require_import_access(request)
     assert error.value.status_code == 401
+
+
+def test_bookmarklet_receiver_waits_until_dialog_opens():
+    import pathlib
+    import re
+    import shutil
+    import subprocess
+
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node is required to execute the bookmarklet receiver snippet')
+
+    html = pathlib.Path('web/index.html').read_text(encoding='utf-8')
+    match = re.search(
+        r'if \(new URLSearchParams\(location\.search\)\.get\("import"\) === "bookmarklet"\) \{([\s\S]*?)\n    \}',
+        html,
+    )
+    assert match is not None
+    receiver_body = match.group(1)
+
+    script = f"""
+const listeners = {{}};
+const dialog = {{ open: false }};
+let busy = true;
+let saving = false;
+let mode = "link";
+let pasteSourceUrl = "";
+const elements = {{
+  "add-job": {{ click() {{ if (busy) return; dialog.open = true; pasteSourceUrl = ""; }} }},
+  "add-dialog": dialog,
+  "paste-text": {{ value: "" }},
+  "parse-paste": {{ parsed: false, click() {{ if (!dialog.open) return; this.parsed = true; }} }},
+}};
+const $ = id => elements[id];
+const setMode = m => {{ mode = m; }};
+const location = {{ search: "?view=jobs&import=bookmarklet" }};
+const window = {{ addEventListener(name, fn) {{ listeners[name] = fn; }} }};
+
+if (new URLSearchParams(location.search).get("import") === "bookmarklet") {{{receiver_body}
+}}
+
+const msg = {{
+  origin: "https://hk.jobsdb.com",
+  data: {{ type: "jobtrail-import", text: "AI Developer\\nEdvance", url: "https://hk.jobsdb.com/job/96338639" }}
+}};
+
+// First postMessage arrives while initial loadJobs() is in flight (busy === true)
+listeners.message(msg);
+// loadJobs() completes, then the bookmarklet retries
+busy = false;
+listeners.message(msg);
+
+console.log(JSON.stringify({{
+  dialogOpen: dialog.open,
+  mode,
+  parsed: elements["parse-paste"].parsed,
+  pasteSourceUrl,
+}}));
+"""
+    result = json.loads(subprocess.check_output([node, '-e', script], text=True))
+    assert result == {
+        'dialogOpen': True,
+        'mode': 'paste',
+        'parsed': True,
+        'pasteSourceUrl': 'https://hk.jobsdb.com/job/96338639',
+    }
+
+
+
+@pytest.mark.parametrize('raw', [
+    'https://hk.jobsdb.com/job/96338639',
+    'https://hk.jobsdb.com/job/96338639?ref=search-standalone&type=standout',
+    'https://www.jobsdb.com/hk/job/96338639',
+    'https://www.jobsdb.com/job/96338639',
+    'https://jobsdb.com/hk/job/96338639',
+    'https://hk.jobsdb.com/job/ai-developer-96338639',
+    'hk.jobsdb.com/job/96338639',
+])
+def test_supported_target_accepts_jobsdb_link_shapes(raw):
+    from app.imports import supported_target
+
+    url, source, job_id = supported_target(raw)
+    assert url == 'https://hk.jobsdb.com/job/96338639'
+    assert source == 'JobsDB'
+    assert job_id == '96338639'
