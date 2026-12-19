@@ -82,6 +82,18 @@ def reset_password_page():
 @app.get("/mint-theme.css", include_in_schema=False)
 def mint_theme_stylesheet():
     return page_response(MINT_THEME_FILE, "Mint theme missing: create web/mint-theme.css.", media_type="text/css")
+@app.get("/manifest.webmanifest", include_in_schema=False)
+def web_manifest():
+    return page_response(BASE_DIR / "web" / "manifest.webmanifest", "Manifest missing.", media_type="application/manifest+json")
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    return page_response(BASE_DIR / "web" / "sw.js", "Service worker missing.", media_type="text/javascript")
+@app.get("/icon-192.png", include_in_schema=False)
+def icon_192():
+    return page_response(BASE_DIR / "web" / "icon-192.png", "Icon missing.", media_type="image/png")
+@app.get("/icon-512.png", include_in_schema=False)
+def icon_512():
+    return page_response(BASE_DIR / "web" / "icon-512.png", "Icon missing.", media_type="image/png")
 @app.get("/api-info", tags=["System"])
 def api_info():
     return {"message": "JobTrail HK API is running", "home": "/", "profile": "/profile", "my_jobs": "/profile/my-jobs", "verify_email": "/verify-email", "forgot_password": "/forgot-password", "reset_password": "/reset-password", "docs": "/docs", "test_docs": "/test-docs", "jobs": "/jobs", "import_preview": "/imports/preview", "multi_user_enabled": MULTI_USER_ENABLED}
