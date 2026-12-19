@@ -548,3 +548,22 @@ def test_jobsdb_chinese_mobile_paste():
     assert job['posted_at'] == '2026-12-19'
     assert job['source'] == 'JobsDB'
     assert '解鎖職位分析' not in job['description']
+
+
+def test_jobsdb_phone_slash_flattened_copy():
+    # Phone clipboard can flatten the page into one slash-separated line.
+    from datetime import date
+
+    from app.paste_parser import build_paste_preview
+
+    text = (
+        "Administrator / Asian Film Awards Academy Limited / 查看所有職位 / "
+        "To Kwa Wan, Kowloon City District / Office Management / Full time / "
+        "登入並填寫期望薪酬以查看薪金資訊 / 刊登於6 小時前 / About us / "
+        "About the role / Manage office administration."
+    )
+    result = build_paste_preview(text, today=date(2026, 12, 19))
+    assert result["can_save"]
+    assert result["job"]["title"] == "Administrator"
+    assert result["job"]["company"] == "Asian Film Awards Academy Limited"
+    assert result["job"]["posted_at"] == "2026-12-19"
