@@ -2961,14 +2961,50 @@ body,main{background:#fbfdfb!important;color:#203a32!important}.site-header{back
           setMode("manual");
           pasteSourceUrl = sharedUrl;
           $("job-url").value = sharedUrl;
-          $("job-title").value = (sharedTitle ||
-            sharedText.replace(sharedUrl, "").trim().split("\n")[0]
-          ).slice(0, 200);
-          $("job-company").focus();
+          // JobsDB app share text looks like:
+          // 我在 Jobsdb 上為你找到這份工作：<title> at <company>
+          const shareLines = sharedText.replace(sharedUrl, "")
+            .split("\n").map(s => s.trim()).filter(Boolean);
+          let shareLine = shareLines.find(s =>
+            /^我在\s*Jobsdb\s*上為你找到/i.test(s)) ||
+            sharedTitle || shareLines[0] || "";
+          shareLine = shareLine.replace(
+            /^我在\s*Jobsdb\s*上為你找到[^：:]*[：:]\s*/i, "");
+          const atMatch = shareLine.match(/^(.+?)\s+at\s+(.+)$/i);
+          if (atMatch) {
+            $("job-title").value = atMatch[1].trim().slice(0, 200);
+            $("job-company").value = atMatch[2].trim().slice(0, 200);
+            // Title + company + link all filled: one tap to save.
+            $("save-job").focus();
+          } else {
+            $("job-title").value = shareLine.slice(0, 200);
+            $("job-company").focus();
+          }
         } else {
-          setMode("link");
-          $("job-url").value = sharedUrl;
-          pasteSourceUrl = sharedUrl;
+          // Some app share sheets send only the URL. Recover a title
+          // guess from the URL slug when there is one (e.g.
+          // /job/administrator-12345678); numeric-only URLs have none.
+          let slugTitle = "";
+          try {
+            const segment = new URL(sharedUrl).pathname
+              .split("/").filter(Boolean).pop() || "";
+            const slug = segment.replace(/-\d+$/, "");
+            if (/[a-z]/i.test(slug) && !/^(job|hk|viewjob)$/i.test(slug)) {
+              slugTitle = slug.replace(/[-_]+/g, " ")
+                .replace(/\b\w/g, c => c.toUpperCase()).slice(0, 200);
+            }
+          } catch (e) { /* keep link mode below */ }
+          if (slugTitle) {
+            setMode("manual");
+            pasteSourceUrl = sharedUrl;
+            $("job-url").value = sharedUrl;
+            $("job-title").value = slugTitle;
+            $("job-company").focus();
+          } else {
+            setMode("link");
+            $("job-url").value = sharedUrl;
+            pasteSourceUrl = sharedUrl;
+          }
         }
       }
     }
