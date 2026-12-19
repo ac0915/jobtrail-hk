@@ -147,3 +147,130 @@ def test_paste_keeps_source_url_from_blocked_link_import():
     job = build_paste_preview(text, source_url='https://hk.jobsdb.com/job/96338639')['job']
     assert job['url'] == 'https://hk.jobsdb.com/job/96338639'
     assert job['source'] == 'JobsDB'
+
+
+def test_indeed_hk_full_page_copy():
+    """Full-page copy of Indeed HK viewjob where company only appears in logo alt text."""
+    from datetime import date
+
+    text = '\n'.join([
+        '主頁',
+        '公司評論',
+        '薪資指南',
+        '履歷',
+        '登入',
+        'Junior Web Programmer',
+        'Web Programmer 標誌',
+        'Hong Kong',
+        '全職',
+        '直接申請',
+        '保存職位',
+        '職位詳情',
+        '職位類型',
+        '全職',
+        '工作職責',
+        'Develop and maintain web applications using HTML, CSS, JavaScript, and PHP.',
+        'Support internal web portal enhancements.',
+        '職位要求',
+        'Diploma or Degree in Computer Science or related discipline.',
+        'Fresh graduates are welcome.',
+        '© 2026 Indeed',
+    ])
+    result = build_paste_preview(text, today=date(2026, 12, 19))
+    job = result['job']
+    assert result['can_save']
+    assert job['title'] == 'Junior Web Programmer'
+    assert job['company'] == 'Web Programmer'
+    assert job['location'] == 'Hong Kong'
+    assert job['salary'] is None
+    assert job['posted_at'] is None
+    assert job['source'] == 'Indeed'
+    assert '主頁' not in job['description']
+    assert '© 2026 Indeed' not in job['description']
+    assert 'Develop and maintain web applications' in job['responsibilities']
+    assert 'Diploma or Degree' in job['requirements']
+
+
+def test_ctgoodjobs_full_page_copy():
+    """Full-page copy of CTgoodjobs with salary in title, no location, and recommendations."""
+    from datetime import date
+
+    text = '\n'.join([
+        'Channels',
+        'PTgoodjobs',
+        'Finance',
+        'Graduate',
+        'Java Programmer / Software Developer ($33K - $48K)',
+        'CL Technical Services Limited',
+        '38,000 - 48,000 / month',
+        'Posted on 16d ago',
+        'Apply Now',
+        'Save',
+        'Job Description',
+        'Responsibilities:',
+        'Design, develop, and maintain Java enterprise applications.',
+        'Collaborate with business analysts and QA teams.',
+        'Requirements:',
+        'Degree in Computer Science or equivalent.',
+        '3+ years experience in Java and Spring Boot.',
+        'Recommended Jobs',
+        'Backend Engineer',
+        'Currenxie',
+        'Hong Kong > Others',
+        '50,000 - 65,000 / month',
+        'Posted on 2d ago',
+        '© Copyright 2026 Career Times Online Limited.',
+    ])
+    result = build_paste_preview(text, today=date(2026, 12, 19))
+    job = result['job']
+    assert result['can_save']
+    assert job['title'] == 'Java Programmer / Software Developer ($33K - $48K)'
+    assert job['company'] == 'CL Technical Services Limited'
+    assert job['location'] is None
+    assert '38,000 - 48,000' in (job['salary'] or '')
+    assert job['posted_at'] == '2026-12-03'
+    assert job['source'] == 'CTgoodjobs'
+    assert 'Channels' not in job['description']
+    assert 'Currenxie' not in job['description']
+    assert 'Hong Kong > Others' not in job['description']
+    assert 'Career Times' not in job['description']
+    assert 'Java enterprise applications' in job['responsibilities']
+    assert 'Spring Boot' in job['requirements']
+
+
+def test_ctgoodjobs_without_description_heading():
+    """CTgoodjobs full-page copy without a Job Description heading falls back to Posted on header."""
+    from datetime import date
+
+    text = '\n'.join([
+        'Channels',
+        'PTgoodjobs',
+        'Java Programmer / Software Developer ($33K - $48K)',
+        'CL Technical Services Limited',
+        '38,000 - 48,000 / month',
+        'Posted on 16d ago',
+        'Responsibilities:',
+        'Build Java backend services.',
+        'Requirements:',
+        'Experience with Java.',
+        'Similar Jobs',
+        'Backend Engineer',
+        'Currenxie',
+        'Hong Kong > Others',
+        '50,000 - 65,000 / month',
+        'Posted on 2d ago',
+        '© Copyright 2026 Career Times Online Limited.',
+    ])
+    result = build_paste_preview(text, today=date(2026, 12, 19))
+    job = result['job']
+    assert result['can_save']
+    assert job['title'] == 'Java Programmer / Software Developer ($33K - $48K)'
+    assert job['company'] == 'CL Technical Services Limited'
+    assert job['location'] is None
+    assert job['salary'] == '38,000 - 48,000 / month'
+    assert job['posted_at'] == '2026-12-03'
+    assert job['source'] == 'CTgoodjobs'
+    assert 'Currenxie' not in job['description']
+    assert 'Hong Kong > Others' not in job['description']
+    assert 'Build Java backend services.' in job['responsibilities']
+    assert 'Experience with Java.' in job['requirements']
