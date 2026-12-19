@@ -420,6 +420,62 @@ def test_ctgoodjobs_header_order_variants(header_lines):
     _assert_ctgoodjobs_listing(result)
 
 
+def test_ctgoodjobs_real_page_extraction_order():
+    """Live CTgoodjobs order: cookie banner, nav shortcuts including a
+    'Recommended Jobs' shortcut above the header, then Posted/Report/Print
+    before title/company. The nav shortcut must not end the listing region."""
+    from datetime import date
+
+    text = '\n'.join([
+        'We use cookies to enhance your experience on our website. Please read and confirm your agreement to Privacy Policy and Terms and Conditions before continue to browse our website.',
+        'Read and Agreed',
+        'Career Kit',
+        'Company Profiles',
+        'Learning',
+        'Resources',
+        'Videos',
+        'Channels',
+        '中文',
+        'Login',
+        'Register',
+        'Employer Site',
+        'Recommended Jobs',
+        'Top RM Jobs',
+        'Part-time Jobs',
+        'Finance Jobs',
+        'Latest Articles',
+        'Hot Articles',
+        'Career Issues',
+        'Channels',
+        'PTgoodjobs (搵工快)',
+        'WhatsApp Chatbot',
+        'Finance',
+        'Graduate',
+        'Civil Service',
+        'Human Resources',
+        'IT',
+        'NGO',
+        'Tools',
+        'Tailor CV',
+        'AI CV Analyzer',
+        'Mock Interview Questions',
+        'AI Interview Question',
+        'Posted on 16d ago',
+        'Report',
+        'Print',
+        'Java Programmer / Software Developer ($33K - $48K)',
+        'CL Technical Services Limited',
+        'Apply Now',
+        'Save Job',
+        'Jobs Description',
+        'Company Overview',
+    ] + CTGOODJOBS_BODY_AND_TAIL)
+    result = build_paste_preview(text, today=date(2026, 12, 19))
+    _assert_ctgoodjobs_listing(result)
+    assert 'cookies' not in result['job']['description']
+    assert 'Top RM Jobs' not in result['job']['description']
+
+
 def test_ctgoodjobs_without_description_heading():
     """CTgoodjobs full-page copy without a Job Description heading falls back to Posted on header."""
     from datetime import date
