@@ -21,7 +21,7 @@ RESP = {'responsibilities', 'key responsibilities', 'job responsibilities', 'job
 REQ = {'requirements', 'job requirements', 'qualifications', 'technical qualifications', 'what you will need', 'what you need', 'what we’re looking for', "what we're looking for", '任職要求', '職位要求', '資格'}
 OTHER = {'benefits', 'fringe benefits', 'how to apply', 'nice to have', 'what we offer', 'we offer', 'about the role', 'about the job', 'unlock job insights', 'employer questions', 'featured jobs', 'company overview', '公司概覽', '福利', '待遇', '技能', 'skills', 'more information', '更多資料', 'location', 'work location', '工作地點', 'shift', 'scheduled weekly hours', 'worker type', 'employment type', 'employee type', '工種', 'd&i statement', 'education', 'experience', 'application question(s)'}
 # Site chrome from a full-page (Ctrl+A) copy; never a job title or company.
-NAV = {'skip to content', 'jobsdb', 'indeed', 'ctgoodjobs', 'english', 'sign in', 'sign out', 'register', 'employer site', 'job search', 'people search', 'career advice', 'companies', 'graduates', 'new', 'view all jobs', 'featured jobs', 'unlock job insights', 'employer questions', 'explore site', '主頁', '公司評論', '薪資指南', '履歷', '登入', '保存職位', 'save', 'save job', 'channels', 'ptgoodjobs'}
+NAV = {'skip to content', 'jobsdb', 'indeed', 'ctgoodjobs', 'english', 'sign in', 'sign out', 'register', 'employer site', 'job search', 'people search', 'career advice', 'companies', 'graduates', 'new', 'view all jobs', 'featured jobs', 'unlock job insights', 'employer questions', 'explore site', '主頁', '公司評論', '薪資指南', '履歷', '登入', '保存職位', 'save', 'save job', 'report', 'print', 'channels', 'ptgoodjobs'}
 APPLY = {'立即申請', '立即申请', '立即應徵', '直接申請', '透過公司網站應徵', '透過公司網站申請', '通过公司网站申请', '在公司網站申請', 'apply now', 'apply on company site', 'apply on company website', 'apply on employer site', 'apply on employer website'}
 HEADER_TAGS = {'full time', 'part time', 'contract', 'permanent', 'temporary', 'freelance', 'internship', 'full-time', 'part-time', 'fresh graduate', '全職', '兼職', '合約', '永久', '臨時', '實習'}
 REC_HEADINGS = {'unlock job insights', 'employer questions', 'featured jobs', 'recommended jobs', 'similar jobs', 'more jobs', 'jobs you may also like', 'jobs you might also like', 'people also viewed', '推薦職位', '相關職位', '類似職位'}
@@ -297,7 +297,11 @@ def build_paste_preview(text, source_url=None, today=None):
     if chosen and not any(key(s) in MISSING_PAY for s in metadata):
         pay_lines = [s for s in metadata if is_salary(s)]
         if not pay_lines:
-            pay_lines = [row[1] for row in records[start:end] if re.match(r'^(?:pay|salary|月薪|薪酬|薪資)\s*[:：]?', row[1], re.I) and is_salary(row[1])]
+            for idx in range(start, end):
+                if re.match(r'^(?:pay|salary|月薪|薪酬|薪資)\s*[:：]?', names[idx], re.I) and is_salary(names[idx]):
+                    pay_lines.append(names[idx])
+                elif keys[idx] in {'pay', 'salary', '月薪', '薪酬', '薪資'} and idx + 1 < end and is_salary(names[idx + 1]):
+                    pay_lines.append(names[idx + 1])
         if len(set(pay_lines)) == 1:
             salary = pay_lines[0][:200]
         elif len(set(pay_lines)) > 1:
