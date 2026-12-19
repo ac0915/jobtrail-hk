@@ -141,9 +141,12 @@ def supported_target(raw_url):
     if not url:
         raise HTTPException(status_code=422, detail='Please enter a job URL.')
     parsed = urlparse(url)
-    match = re.fullmatch(r'/job/([0-9]+)', parsed.path)
-    if parsed.scheme == 'https' and parsed.netloc == 'hk.jobsdb.com' and match:
-        return url, 'JobsDB', match.group(1)
+    # JobsDB share/search links come in several shapes: hk.jobsdb.com/job/<id>,
+    # www.jobsdb.com/hk/job/<id>, and slugged /job/<slug>-<id>. Accept them all
+    # and fetch/save the canonical listing URL.
+    match = re.fullmatch(r'/(?:hk/)?job/(?:[a-z0-9-]+-)?([0-9]+)', parsed.path, re.I)
+    if parsed.scheme in ('http', 'https') and parsed.netloc in {'hk.jobsdb.com', 'www.jobsdb.com', 'jobsdb.com'} and match:
+        return f'https://hk.jobsdb.com/job/{match.group(1)}', 'JobsDB', match.group(1)
     keys = parse_qs(parsed.query).get('jk', [])
     if (parsed.scheme == 'https' and parsed.netloc in {'hk.indeed.com', 'www.indeed.com'}
             and parsed.path == '/viewjob' and len(keys) == 1
