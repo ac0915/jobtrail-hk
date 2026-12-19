@@ -52,7 +52,29 @@ def key(value):
     return ' '.join(value.split()).rstrip(' :;：；.。')
 
 def normalize_paste(value):
-    return [visible(line).strip() for line in value.splitlines() if visible(line).strip()]
+    lines = []
+    for raw in (value or '').replace('\r\n', '\n').replace('\r', '\n').split('\n'):
+        line = visible(raw).strip()
+        if not line:
+            continue
+        # Phone clipboard can flatten a page into one slash-separated
+        # line: Title / Company / 查看所有職位 / Location / ...
+        # Only split when it really looks like flattened page text, so
+        # description lines containing " / " stay intact.
+        if line.count(' / ') >= 3 and re.search(
+                r'查看所有職位|查看所有职位|view all jobs', line, re.I):
+            parts = [p.strip() for p in re.split(r'\s+/\s+', line) if p.strip()]
+            merged = []
+            for part in parts:
+                # Keep salary units attached: "38,000 - 48,000 / month".
+                if merged and re.fullmatch(r'(month|year|月|年)', part, re.I):
+                    merged[-1] = f'{merged[-1]} / {part}'
+                else:
+                    merged.append(part)
+            lines.extend(merged)
+        else:
+            lines.append(line)
+    return lines
 
 def is_salary(value):
     return bool(SALARY.search(unicodedata.normalize('NFKC', value)))
@@ -128,13 +150,13 @@ def parse_posted_line(line, today):
     if match:
         return today.isoformat()
     # Chinese JobsDB mobile header, e.g. 刊登於6 小時前 / 刊登於3天前.
-    match = re.fullmatch(r'刊登於\s*(\d+)\s*(分鐘|小時|天|日)前', k)
+    match = re.fullmatch(r'刊登[於于]\s*(\d+)\s*(分鐘|分钟|小時|小时|天|日)前', k)
     if match:
         days = int(match.group(1)) if match.group(2) in {'天', '日'} else 0
         return (today - timedelta(days=days)).isoformat()
-    if k in {'刊登於今天', '刊登於今日', '刊登於剛剛'}:
+    if k in {'刊登於今天', '刊登于今天', '刊登於今日', '刊登于今日', '刊登於剛剛', '刊登于刚刚'}:
         return today.isoformat()
-    if k == '刊登於昨天':
+    if k in {'刊登於昨天', '刊登于昨天'}:
         return (today - timedelta(days=1)).isoformat()
     return None
 
@@ -210,7 +232,7 @@ def build_paste_preview(text, source_url=None, today=None):
         raise ValueError('Please paste some job text.')
     if len(text) > MAX_TEXT:
         raise ValueError('Pasted text exceeded the size limit.')
-    records = [(line, visible(line).strip(), key(line)) for line in text.splitlines() if key(line)]
+    records = [(line, visible(line).strip(), key(line)) for line in normalize_paste(text) if key(line)]
     names = [row[1] for row in records]
     keys = [row[2] for row in records]
     hint = source_hint(text, source_url)
