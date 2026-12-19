@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     apply_by    DATE,
     responsibilities TEXT,
     requirements TEXT,
+    description TEXT,
+    cover_letter TEXT,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT jobs_status_check CHECK (
