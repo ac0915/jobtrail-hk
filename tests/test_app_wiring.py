@@ -113,4 +113,6 @@ def test_pwa_share_target_wiring():
     # A short app share (title + link) keeps the title in manual mode
     # instead of dropping it into the blocked server-fetch link flow.
     assert 'setMode("manual")' in index
-    assert '$("job-title").value = (sharedTitle ||' in index
+    # JobsDB app share text prefix is stripped and title/company split.
+    assert '我在\\s*Jobsdb\\s*上為你找到' in index
+    assert '$("job-company").value = atMatch[2]' in index
