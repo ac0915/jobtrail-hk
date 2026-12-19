@@ -503,6 +503,24 @@
     .source-status.success { background: #e2f4eb; color: #226d4e; }
     .source-status.error { background: #ffeaee; color: #a52a3e; }
 
+    .share-debug {
+      margin: 6px 0 0;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: #f3f6f4;
+      color: #4f5f59;
+      font-size: 11px;
+      line-height: 1.45;
+    }
+    .share-debug summary { cursor: pointer; user-select: none; }
+    .share-debug pre {
+      margin: 4px 0 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+    }
+
     .clamp {
       display: -webkit-box;
       -webkit-line-clamp: 2;
@@ -1193,6 +1211,11 @@ body,main{background:#fbfdfb!important;color:#203a32!important}.site-header{back
           <div id="import-status" class="source-status" role="status">
             貼上 JobsDB 單一職位連結，自動嘗試讀取。
           </div>
+
+          <details id="share-debug" class="share-debug" hidden>
+            <summary>檢視分享原始內容</summary>
+            <pre id="share-debug-raw"></pre>
+          </details>
 
           <section id="preview" class="preview" hidden>
             <h3 id="preview-title" class="clamp"></h3>
@@ -2741,6 +2764,9 @@ body,main{background:#fbfdfb!important;color:#203a32!important}.site-header{back
       $("date-help").textContent =
         "未修改時使用儲存當天的香港日期，可自行修改。";
       $("form-error").hidden = true;
+      $("share-debug").hidden = true;
+      $("share-debug").open = false;
+      $("share-debug-raw").textContent = "";
       uploadMessage("尚未匯入，可直接點文字框編輯。");
       dragDepth = 0;
       $("add-dialog").classList.remove("drag-active");
@@ -2937,78 +2963,272 @@ body,main{background:#fbfdfb!important;color:#203a32!important}.site-header{back
       });
     }
 
+    // Pure helper for PWA share target payloads (kept free of DOM access
+    // so tests/test_app_wiring.py can exercise it directly with node).
+    function parseSharedJob(shareTitle, shareText, shareUrl) {
+      const rawTitle = String(shareTitle || "").trim();
+      const rawText = String(shareText || "").trim();
+      const rawUrl = String(shareUrl || "").trim();
+      const urlRe = /https?:\/\/[^\s"'<>]+/i;
+      const stripTrailingUrlPunct = u =>
+        u.replace(/[.,;:!?)\]}，。；：！？、）」』]+$/, "");
+      const extractUrl = s => {
+        const m = String(s || "").match(urlRe);
+        return m ? stripTrailingUrlPunct(m[0]) : "";
+      };
+      const stripUrls = s =>
+        String(s || "").replace(/https?:\/\/[^\s"'<>]+/gi, " ");
+
+      const url = rawUrl || extractUrl(rawText) || extractUrl(rawTitle);
+      const norm = s => String(s || "").replace(/\r\n?/g, "\n").trim();
+      const tNorm = norm(rawTitle);
+      const xNorm = norm(rawText);
+      const fullText = (xNorm && tNorm &&
+          (xNorm === tNorm || xNorm.startsWith(tNorm + "\n")))
+        ? xNorm
+        : [tNorm, xNorm].filter(Boolean).join("\n").trim();
+
+      const nonUrlText = stripUrls(fullText).trim();
+      const hasAnyText = Boolean(nonUrlText);
+
+      const companyHintRe = /\b(?:ltd\.?|limited|inc\.?|corp\.?|corporation|llc|llp|plc|co\.?|company|group|holdings?|international|bank|university|hospital|college|school|foundation|association|authority|council|bureau|department|agency|consultancy|consulting|partners?|studio|labs?|solutions|services|enterprises?|technologies|hong\s*kong|hk)\b|(?:有限公司|集團|集团|銀行|银行|大學|大学|醫院|医院|學院|学院|學校|学校|基金會|基金会|協會|协会|機構|机构|企業|企业|事務所|事务所|工作室|顧問|顾问|科技|國際|国际|公司|控股)/i;
+      const quotePairs = [
+        ["「", "」"], ["『", "』"], ["“", "”"], ["\"", "\""], ["'", "'"]
+      ];
+      const unwrapQuotes = s => {
+        let out = s.trim();
+        for (let i = 0; i < 3; i++) {
+          let changed = false;
+          for (const [open, close] of quotePairs) {
+            if (out.length >= 2 && out.startsWith(open) && out.endsWith(close)) {
+              const inner = out.slice(open.length, out.length - close.length);
+              if (open === close || !inner.includes(open)) {
+                out = inner.trim();
+                changed = true;
+              }
+            }
+          }
+          if (!changed) break;
+        }
+        return out;
+      };
+      const zhPrefixRes = [
+        /^我在\s*jobs\s*db\s*(?:上)?\s*(?:為你|为你|幫你|帮你|給你|给你)?\s*找(?:到|了|出)?(?:了)?(?:這份|这份|這個|这个|這則|这则|此|一份|一個|一个|呢份|這|这)?(?:好)?(?:工作|職位|职位|職缺|职缺|空缺|招聘|崗位|岗位|機會|机会|好工|工)?(?:[，,]\s*(?:可能適合你|可能适合你|覺得很適合你|觉得很适合你|推薦給你|推荐给你))?(?:[！!。，,、；;：:\s|｜—–\-]+|$|(?=[A-Za-z0-9「『“"'（(\u4e00-\u9fff]))/i,
+        /^(?:快來|快来|歡迎|欢迎)?(?:看看|查看|瀏覽|浏览)(?:我在)?\s*jobs\s*db\s*(?:上)?(?:的|找到的)?(?:這份|这份|這個|这个|這則|这则|此|一份|呢份)?(?:好)?(?:工作|職位|职位|職缺|职缺|空缺|招聘|崗位|岗位|機會|机会|好工|工)?(?:[！!。，,、；;：:\s|｜—–\-]+|$)/i,
+        /^(?:快來|快来)?(?:看看|查看|立即申請|立即申请|點擊查看|点击查看)(?:這份|这份|這個|这个|此)?(?:工作|職位|职位|職缺|职缺|詳情|详情|連結|连结|更多)?(?:[！!。，,、；;：:\s|｜—–\-]+|$)/i,
+        /^(?:可能適合你|可能适合你|覺得很適合你|觉得很适合你|推薦給你|推荐给你)(?:[！!。，,、；;：:\s|｜—–\-]+|$)/i,
+        /^(?:在|於|于)\s*jobs\s*db\s*(?:上)?(?:看到|找到|分享)(?:的)?(?:這份|这份|這個|这个|此)?(?:工作|職位|职位|職缺|职缺|機會|机会)?(?:[！!。，,、；;：:\s|｜—–\-]+|$)/i,
+        /^(?:分享|與你分享|与你分享)\s*jobs\s*db\s*(?:工作|職位|职位|職缺|职缺)?(?:[！!。，,、；;：:\s|｜—–\-]+|$)/i,
+        /^jobs\s*db\s*(?:上)?(?:的)?(?:這份|这份|這個|这个)?(?:工作|職位|职位|職缺|职缺)(?:[！!。，,、；;：:\s|｜—–\-]+|$)/i
+      ];
+      const enPrefixRes = [
+        /^(?:i\s+(?:have\s+)?)?(?:found|saw|spotted)\s+(?:this|a|an)\s+(?:job|role|position|opportunity)(?:\s+for\s+you)?(?:\s+(?:on|at|via|from)\s+jobs\s*db)?(?:\s*[!.,;:|\-–—]+|\s+|$)/i,
+        /^(?:check\s+out|take\s+a\s+look\s+at|look\s+at|here(?:'s|\s+is))\s+(?:this|a|an)\s+(?:job|role|position|opportunity)(?:\s+(?:i\s+found(?:\s+for\s+you)?\s+)?(?:on|at|via|from)\s+jobs\s*db)?(?:\s*[!.,;:|\-–—]+|\s+|$)/i,
+        /^(?:shared\s+(?:from|via)\s+jobs\s*db|jobs\s*db\s+job)(?:\s*[!.,;:|\-–—]+|\s+|$)/i,
+        /^(?:view|apply\s+for)\s+this\s+(?:job|role|position)(?:\s+(?:on|at)\s+jobs\s*db)?(?:\s*[!.,;:|\-–—]+|\s+|$)/i
+      ];
+      const trailingRes = [
+        /(?:\s*[|｜—–\-]\s*|\s+(?:on|at|via|from)\s+|\s+在\s*)jobs\s*db(?:\s*(?:香港|hk|app|上))?\s*[!！。.]*$/i,
+        /\s*[|｜—–\-]\s*(?:indeed|ctgoodjobs)(?:\s*hk)?\s*[!！。.]*$/i,
+        /(?:[。！!，,；;：:|\-–—]+\s*|\s+)(?:快來看看|快来看看|立即查看|立即申請|立即申请|點擊查看|点击查看|查看詳情|查看详情|apply\s+now|view\s+(?:this\s+)?job)\s*[!！。.]*$/i
+      ];
+      const standaloneGenericRe = /^(?:jobs\s*db|indeed|ctgoodjobs|job|jobs|shared\s+job|工作|職位|职位|職缺|职缺|空缺|呢份工|這份工作|这份工作|這個職位|这个职位|快來看看|快来看看|立即申請|立即申请|點擊查看|点击查看|查看詳情|查看详情|apply\s+now|view\s+job)$/i;
+      const edgePunctRe = /^[\s:：;；,，.。!！|｜—–\-·•]+|[\s:：;；,，.。!！|｜—–\-·•]+$/g;
+
+      const cleanShareLine = line => {
+        let s = stripUrls(line).replace(/\s+/g, " ").trim();
+        for (let i = 0; i < 4; i++) {
+          const prev = s;
+          s = s.replace(edgePunctRe, "");
+          s = unwrapQuotes(s);
+          for (const re of zhPrefixRes) s = s.replace(re, "");
+          for (const re of enPrefixRes) s = s.replace(re, "");
+          for (const re of trailingRes) s = s.replace(re, "");
+          s = s.replace(edgePunctRe, "");
+          s = unwrapQuotes(s);
+          if (s === prev) break;
+        }
+        if (!s || /^[\s()（）[\]{}<>.,;:!?'"，。；：！？、·•—–\-|｜]+$/.test(s)) {
+          return "";
+        }
+        if (standaloneGenericRe.test(s)) return "";
+        return s;
+      };
+
+      const splitTitleCompany = line => {
+        const atMatch = line.match(/^(.+)\s+at\s+(.+)$/i);
+        if (atMatch) {
+          const left = atMatch[1].trim();
+          const right = atMatch[2].trim();
+          if (left && right && !standaloneGenericRe.test(right)) {
+            return { title: left, company: right };
+          }
+        }
+        if (/\s+[|｜]\s+|\s*｜\s*/.test(line)) {
+          const parts = line.split(/\s+[|｜]\s+|\s*｜\s*/)
+            .map(p => p.trim()).filter(p => p && !standaloneGenericRe.test(p));
+          if (parts.length >= 2) {
+            return { title: parts[0], company: parts[1] };
+          }
+        }
+        if (/\s+[-–—]\s+/.test(line)) {
+          const parts = line.split(/\s+[-–—]\s+/)
+            .map(p => p.trim()).filter(p => p && !standaloneGenericRe.test(p));
+          if (parts.length === 2) {
+            return { title: parts[0], company: parts[1] };
+          }
+          if (parts.length >= 3) {
+            const last = parts[parts.length - 1];
+            if (companyHintRe.test(last)) {
+              return { title: parts.slice(0, -1).join(" - "), company: last };
+            }
+            return { title: parts[0], company: parts[1] };
+          }
+        }
+        if (line.includes("、")) {
+          const parts = line.split("、").map(p => p.trim()).filter(Boolean);
+          if (parts.length === 2 &&
+              companyHintRe.test(parts[1]) &&
+              !companyHintRe.test(parts[0])) {
+            return { title: parts[0], company: parts[1] };
+          }
+        }
+        return null;
+      };
+
+      if (nonUrlText.length > 200) {
+        return {
+          url,
+          title: "",
+          company: "",
+          mode: "paste",
+          pasteText: fullText,
+          isGenericOnly: false,
+          usedSlugFallback: false,
+          hasAnyText: true
+        };
+      }
+
+      const rawLines = fullText.split("\n").map(s => s.trim()).filter(Boolean);
+      const candidates = [];
+      const seen = new Set();
+      for (const line of rawLines) {
+        const cleaned = cleanShareLine(line);
+        if (!cleaned) continue;
+        const key = cleaned.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        candidates.push(cleaned);
+      }
+
+      let title = "";
+      let company = "";
+      let isGenericOnly = false;
+      let usedSlugFallback = false;
+
+      const splitHit = candidates.map(splitTitleCompany).find(Boolean);
+      if (splitHit) {
+        title = splitHit.title.slice(0, 200);
+        company = splitHit.company.slice(0, 200);
+      } else if (candidates.length >= 2) {
+        title = candidates[0].slice(0, 200);
+        company = candidates[1].slice(0, 200);
+      } else if (candidates.length === 1) {
+        title = candidates[0].slice(0, 200);
+      } else if (url) {
+        // Recover a title guess from a slug URL when there is one
+        // (e.g. /job/administrator-12345678); numeric-only URLs have none.
+        try {
+          const segment = new URL(url).pathname
+            .split("/").filter(Boolean).pop() || "";
+          const slug = segment.replace(/-\d+$/, "");
+          if (/[a-z]/i.test(slug) && !/^(job|hk|viewjob)$/i.test(slug)) {
+            title = slug.replace(/[-_]+/g, " ")
+              .replace(/\b\w/g, c => c.toUpperCase()).slice(0, 200);
+            usedSlugFallback = true;
+          }
+        } catch (e) { /* keep empty title below */ }
+        if (!title && hasAnyText) isGenericOnly = true;
+      } else if (hasAnyText) {
+        isGenericOnly = true;
+      }
+
+      // Final guard: never leak a generic share sentence into the title field.
+      if (title && !cleanShareLine(title)) {
+        title = "";
+        isGenericOnly = true;
+      }
+
+      const mode = (title || hasAnyText) ? "manual" : "link";
+      return {
+        url,
+        title,
+        company,
+        mode,
+        pasteText: "",
+        isGenericOnly,
+        usedSlugFallback,
+        hasAnyText
+      };
+    }
+
     // PWA share target: JobsDB/Indeed/CTgoodjobs app share sheet sends
     // share_title/share_text/share_url here (see manifest.webmanifest).
     const shareParams = new URLSearchParams(location.search);
-    const sharedTitle = (shareParams.get("share_title") || "").trim();
-    const sharedText = [sharedTitle, shareParams.get("share_text")]
-      .filter(Boolean).join("\n").trim();
-    const sharedUrl = shareParams.get("share_url") ||
-      (sharedText.match(/https?:\/\/[^\s]+/) || [""])[0];
-    if (sharedText || sharedUrl) {
+    const hasShareParam = shareParams.has("share_title") ||
+      shareParams.has("share_text") || shareParams.has("share_url");
+    const rawShareTitle = shareParams.get("share_title") || "";
+    const rawShareText = shareParams.get("share_text") || "";
+    const rawShareUrl = shareParams.get("share_url") || "";
+    const parsedShare = hasShareParam
+      ? parseSharedJob(rawShareTitle, rawShareText, rawShareUrl)
+      : null;
+    if (parsedShare && (parsedShare.url || parsedShare.hasAnyText)) {
       history.replaceState(null, "", location.pathname + "?view=jobs");
       $("add-job").click();
       if ($("add-dialog").open) {
-        if (sharedText.length > 200) {
+        const debugLines = [
+          "share_title: " + JSON.stringify(rawShareTitle.slice(0, 300)),
+          "share_text: " + JSON.stringify(rawShareText.slice(0, 400)),
+          "share_url: " + JSON.stringify(rawShareUrl.slice(0, 300))
+        ];
+        $("share-debug-raw").textContent = debugLines.join("\n");
+        if (parsedShare.mode === "paste") {
           setMode("paste");
-          pasteSourceUrl = sharedUrl;
-          $("paste-text").value = sharedText;
+          pasteSourceUrl = parsedShare.url;
+          $("paste-text").value = parsedShare.pasteText;
+          $("share-debug").hidden = false;
+          $("share-debug").open = false;
           $("parse-paste").click();
-        } else if (sharedText.replace(sharedUrl, "").trim()) {
-          // App share sheets usually send only a title plus the link.
-          // Keep the title instead of sending the link to the blocked
-          // server fetch, which would drop it and land on a blank paste.
+        } else if (parsedShare.mode === "manual") {
+          // App share sheets usually send a short title/text plus the link.
+          // Keep manual mode instead of sending the link to the blocked
+          // server fetch, which would drop any recovered info.
           setMode("manual");
-          pasteSourceUrl = sharedUrl;
-          $("job-url").value = sharedUrl;
-          // JobsDB app share text looks like:
-          // 我在 Jobsdb 上為你找到這份工作：<title> at <company>
-          const shareLines = sharedText.replace(sharedUrl, "")
-            .split("\n").map(s => s.trim()).filter(Boolean);
-          let shareLine = shareLines.find(s =>
-            /^我在\s*Jobsdb\s*上為你找到[^：:]*[：:]/i.test(s)) ||
-            shareLines.find(s => /\s+at\s+/i.test(s) &&
-              !/^我在\s*Jobsdb\s*上為你找到/i.test(s)) ||
-            shareLines.find(s =>
-              !/^我在\s*Jobsdb\s*上為你找到/i.test(s)) ||
-            sharedTitle || shareLines[0] || "";
-          shareLine = shareLine.replace(
-            /^我在\s*Jobsdb\s*上為你找到[^：:]*[：:]\s*/i, "");
-          const atMatch = shareLine.match(/^(.+?)\s+at\s+(.+)$/i);
-          if (atMatch) {
-            $("job-title").value = atMatch[1].trim().slice(0, 200);
-            $("job-company").value = atMatch[2].trim().slice(0, 200);
-            // Title + company + link all filled: one tap to save.
+          pasteSourceUrl = parsedShare.url;
+          $("job-url").value = parsedShare.url;
+          $("job-title").value = parsedShare.title;
+          $("job-company").value = parsedShare.company;
+          $("share-debug").hidden = false;
+          if (parsedShare.title && parsedShare.company) {
+            sourceMessage("已從分享內容填入，請核對後儲存。", "success");
+            $("share-debug").open = false;
             $("save-job").focus();
-          } else {
-            $("job-title").value = shareLine.slice(0, 200);
+          } else if (parsedShare.title) {
+            sourceMessage("已填入職位名稱與連結，請補填公司名稱。");
+            $("share-debug").open = true;
             $("job-company").focus();
+          } else {
+            sourceMessage("已填入分享連結，但分享內容未包含職位名稱及公司，請手動補填。");
+            $("share-debug").open = true;
+            $("job-title").focus();
           }
         } else {
-          // Some app share sheets send only the URL. Recover a title
-          // guess from the URL slug when there is one (e.g.
-          // /job/administrator-12345678); numeric-only URLs have none.
-          let slugTitle = "";
-          try {
-            const segment = new URL(sharedUrl).pathname
-              .split("/").filter(Boolean).pop() || "";
-            const slug = segment.replace(/-\d+$/, "");
-            if (/[a-z]/i.test(slug) && !/^(job|hk|viewjob)$/i.test(slug)) {
-              slugTitle = slug.replace(/[-_]+/g, " ")
-                .replace(/\b\w/g, c => c.toUpperCase()).slice(0, 200);
-            }
-          } catch (e) { /* keep link mode below */ }
-          if (slugTitle) {
-            setMode("manual");
-            pasteSourceUrl = sharedUrl;
-            $("job-url").value = sharedUrl;
-            $("job-title").value = slugTitle;
-            $("job-company").focus();
-          } else {
-            setMode("link");
-            $("job-url").value = sharedUrl;
-            pasteSourceUrl = sharedUrl;
-          }
+          setMode("link");
+          $("job-url").value = parsedShare.url;
+          pasteSourceUrl = parsedShare.url;
+          $("share-debug").hidden = false;
+          $("share-debug").open = false;
         }
       }
     }
@@ -3076,14 +3296,14 @@ body,main{background:#fbfdfb!important;color:#203a32!important}.site-header{back
 /* Presentation integration: calls existing render and retains its action handlers. */
 (() => {
  'use strict';
- const en={"將":"Drag ","JobTrail 擷取職位":"Capture to JobTrail","拖到書籤列，之後在職位頁按一下即可送到這裡，毋須複製貼上。":" to your bookmarks bar, then click it on a listing page to send the job here without copy and paste.","來源網站阻擋了伺服器讀取。請在職位頁按 Ctrl+A 複製整頁，再貼到這裡；連結會一併保存。":"The source site blocked the server request. Press Ctrl+A on the listing page to copy it, then paste it here; your link will be kept.","⌕ Find Jobs":"◫ Overview","○ My Profile":"○ My profile","▤ My Jobs":"▤ My jobs","Login / Register":"Log in / Sign up","Logout":"Log out","My Jobs":"My jobs","My Profile":"My profile","Find Jobs":"Public homepage","Find your next opportunity.":"Find your next opportunity.","Open My Jobs":"Open my jobs","Manage My Jobs →":"Manage my jobs →","集中整理香港求職機會，追蹤你的每一步申請。":"Organise Hong Kong job opportunities and track each application.","管理你的求職資料與申請紀錄。":"Manage your job-search information and application records.","新增、追蹤及查看完整職位詳情。":"Add and track jobs, and view their full details.","點職位名稱或「查看詳情」，查看完整內容。":"Select a title or View details to see the full record.","搜尋職位或公司":"Search jobs or companies","職位或公司名稱":"Job title or company name","申請狀態":"Application status","所有狀態":"All statuses","Saved · 已收藏":"Saved","Applied · 已申請":"Applied","Interview · 面試中":"Interview","Offer · 已獲聘":"Offer","Rejected · 未獲取錄":"Rejected","Closed · 已結束":"Closed","重新整理":"Refresh","＋ Add Job":"＋ Add job","Add a job":"Add a job","職位資料":"Job details","私人備註":"Private notes","Cover Letter":"Cover letter","JobsDB 連結":"JobsDB link","貼上職位文字":"Paste job text","手動輸入":"Manual entry","JobsDB 職位連結 *":"JobsDB listing URL *","貼上整頁或單一職位內容":"Paste the full page or one listing","可包含推薦列表。系統會嘗試找出完整主職位，請核對預覽後再儲存。":"Recommended listings can be included. Check the main listing in the preview before saving.","整理職位資料":"Organise job details","貼上 JobsDB 單一職位連結，自動嘗試讀取。":"Paste a single JobsDB listing URL to try reading it automatically.","職位名稱 *":"Job title *","公司／刊登者 *":"Company / advertiser *","地點":"Location","薪資":"Salary","來源":"Source","編輯已整理資料":"Edit organised details","修改貼上文字":"Edit pasted text","私人備註（選填）":"Private notes (optional)","重新讀取或整理職位不會清空這裡。":"Reading or organising a listing again will not clear these notes.","Cover Letter（選填）":"Cover letter (optional)","全螢幕編輯 ↗":"Full-screen editor ↗","拖放求職信到這裡，或點擊選擇檔案":"Drop a cover letter here or select a file","DOCX／PDF · 最大 5 MB · 選擇後自動填入":"DOCX / PDF · Up to 5 MB · Text is filled in after selection","尚未匯入，可直接點文字框編輯。":"No file imported. You can edit the text directly.","點文字框即可全螢幕編輯。儲存職位時會一起保存。":"Select the text box for full-screen editing. The letter is saved with the job.","申請日期":"Application date","未修改時使用儲存當天的香港日期，可自行修改。":"Unless changed, the Hong Kong date on the day you save will be used.","重新讀取":"Read again","取消":"Cancel","確認並儲存":"Confirm and save","查看／編輯完整求職信 ↗":"View / edit full cover letter ↗","申請日期是你的追蹤紀錄，不代表系統確認已送出申請。 來源到期日期不一定是申請截止日期。":"The application date is your tracking record, not proof of submission. A source expiry date may not be the application deadline.","原始職位連結":"Original listing","補上缺少的來源詳情":"Fill missing source details","已保存的來源詳情不正確？":"Are the saved source details incorrect?","重新讀取會取代來源描述、職責、要求和來源日期， 不修改私人備註、申請日期或求職信。":"Reading again replaces source description, responsibilities, requirements and dates, but not notes, application date or cover letter.","重新讀取並取代來源詳情":"Read again and replace source details","申請狀態及日期":"Application status and date","狀態":"Status","儲存狀態及日期":"Save status and date","Responsibilities · 工作職責":"Responsibilities","Requirements · 職位要求":"Requirements","完整職位描述":"Full job description","關閉":"Close","取消修改":"Cancel changes","完成編輯":"Done editing","刪除這個職位？":"Delete this job?","會移除這筆追蹤紀錄及求職信，不會刪除原網站的招聘廣告。 此操作無法復原。":"This removes your tracking record and cover letter, not the original listing. This cannot be undone.","確認刪除":"Confirm deletion","目前位置":"Current page","主要導覽":"Main navigation","關閉新增職位":"Close add-job dialog","新增職位分頁":"Add-job tabs","選擇或拖放 DOCX 或 PDF 求職信":"Select or drop a DOCX or PDF cover letter","求職信預覽，點擊或輸入以展開編輯":"Cover letter preview; select or type to open the editor","新增職位的申請狀態":"New job application status","關閉詳情":"Close details","取消修改並關閉編輯器":"Cancel changes and close editor","完整求職信":"Full cover letter","通知":"Notifications","在招聘網站複製文字，再貼到這裡……":"Copy listing text from the recruitment site and paste it here…","朋友介紹、想問的問題、面試準備……":"Referrals, questions to ask, interview preparation…","點這裡開始撰寫，或拖入 DOCX／PDF……":"Select to start writing, or drop a DOCX / PDF…","我的求職概況":"My job search overview","每一次申請，都向前一步。":"Every application is a step forward.","我的職位":"My jobs","已收藏職位":"Saved jobs","已提交申請":"Applications sent","面試進行中":"Interviews","留住感興趣的機會":"Keep promising opportunities","清楚記錄每份申請":"Keep track of every application","準備好你的下一步":"Prepare your next step","讓紀錄跟上你的進度。":"Keep your records up to date.","收到回覆後，直接更新職位狀態。面試前，再打開該職位的私人備註和求職信。":"Update the status when you hear back. Before an interview, revisit the notes and cover letter for that job.","公司、職位、薪資及地點，直接看見。":"Company, title, salary and location, at a glance.","已收藏":"Saved","已申請":"Applied","面試中":"Interview","已獲聘":"Offer","未獲取錄":"Rejected","已結束":"Closed","私人備註 · 摘要":"Private notes · Summary","尚未加入私人備註":"No private notes yet","未提供薪資":"Salary not provided","未提供地點":"Location not provided","其他追蹤資料":"More tracking details","已保存求職信":"Cover letter saved","尚未加入求職信":"No cover letter yet","查看詳情":"View details","Delete · 刪除":"Delete","公開首頁":"Public homepage","總覽":"Overview","個人資料":"My profile","申請紀錄的概況數字按實際狀態計算；面試及獲聘職位不重複計入「已申請」。":"Overview counts use exact current statuses. Interview and offer records are not counted again under Applied.","未提供":"Not provided","未填寫":"Not added","尚未記錄":"Not recorded","已保存":"Saved","選擇後自動儲存":"Changes save automatically","正在儲存……":"Saving…","✓ 已儲存":"✓ Saved","✓ 已儲存；未能重新讀取完整資料。":"✓ Saved; full details could not be refreshed.","狀態已更新":"Status updated","未能確認儲存，請重新整理確認。":"Could not confirm the save. Refresh to check.","未能確認狀態更新":"Could not confirm the status update","找不到符合條件的職位。":"No matching jobs.","尚未儲存職位，按 Add Job 新增。":"No saved jobs yet. Select Add job to begin.","正在載入……":"Loading…","載入失敗，請重新整理。":"Could not load jobs. Refresh to try again.","載入失敗":"Could not load jobs","刊登日期":"Posted date","來源到期日期":"Source expiry date","儲存時間":"Saved at","尚未填寫，可直接新增。":"No cover letter yet. You can add one.","新增求職信 ↗":"Add cover letter ↗","已儲存，但未能重新讀取完整資料。":"Saved, but full details could not be refreshed.","狀態及申請日期已儲存。":"Status and application date saved.","正在讀取來源詳情……":"Reading source details…","沒有可新增的詳情，原有資料保持不變。":"No new details were found. Existing content is unchanged.","來源詳情已更新；私人備註、申請日期和求職信保持不變。":"Source details updated. Private notes, application date and cover letter are unchanged.","返回職位預覽":"Back to job preview","職位來源連結（選填，不會自動讀取）":"Source URL (optional; not read automatically)","職位名稱待補填":"Job title needed","公司待補填":"Company needed","尚未提供完整描述。":"Full description not provided.","職位名稱和公司必填，其他資料選填。":"Job title and company are required. Other fields are optional.","貼上整頁或單一職位內容，再按「整理職位資料」。":"Paste the full page or one listing, then select Organise job details.","Indeed 請改用「貼上職位文字」，複製整頁或目標職位內容後整理。":"For Indeed, use Paste job text and copy the full page or target listing.","準備讀取……":"Preparing to read…","正在整理……":"Organising…","正在整理貼上的職位文字……":"Organising pasted job text…","正在讀取職位資料……":"Reading job details…","職位名稱":"Job title","公司":"Company","已整理主職位，請核對職位、公司及薪資後再儲存。":"Main listing organised. Check the job title, company and salary before saving.","職位資料已讀取，可加入備註或求職信後儲存。":"Job details loaded. You can add notes or a cover letter before saving.","未能可靠整理，請調整貼上的內容或手動輸入。":"Could not reliably organise the text. Adjust it or enter details manually.","未能讀取職位，可改用貼上文字或手動輸入。":"Could not read the listing. Try pasted text or manual entry.","處理逾時，請再試一次。":"Request timed out. Please try again.","文字已更新，按「整理職位資料」重新整理。":"Text changed. Select Organise job details again.","請先貼上職業頁面文字。":"Paste the listing text first.","修改文字後，重新按「整理職位資料」。":"After changing the text, select Organise job details again.","只接受 DOCX 或 PDF，原有內容保持不變。":"Only DOCX or PDF files are accepted. Existing content is unchanged.","檔案須大於 0 且不超過 5 MB。":"The file must be larger than 0 and no larger than 5 MB.","未能取得求職信文字。":"Could not extract cover letter text.","求職信不可超過 60,000 字元。":"The cover letter cannot exceed 60,000 characters.","讀取逾時，原有內容保持不變。":"Reading timed out. Existing content is unchanged.","請一次拖入一個 DOCX 或 PDF。":"Drop one DOCX or PDF file at a time.","編輯 Cover Letter":"Edit cover letter","完成後返回新增視窗，儲存職位時一起保存。":"Return to the add-job dialog when done. The letter is saved with the job.","修改後按「儲存求職信」。":"After editing, select Save cover letter.","儲存求職信":"Save cover letter","目前沒有求職信內容。":"No cover letter content yet.","Cover Letter 已儲存。":"Cover letter saved.","會使用你選擇的日期，儲存後仍可修改。":"Your chosen date will be used. You can change it after saving.","留空時使用儲存當天的香港日期。":"If blank, the Hong Kong date on the day you save will be used.","請先完成讀取或整理，亦可切換為手動輸入。":"Finish reading or organising first, or switch to manual entry.","請填寫職位名稱及公司。":"Enter a job title and company.","職位已儲存":"Job saved","這個連結已儲存，不需重複新增。":"This link is already saved. You do not need to add it again.","職位已刪除":"Job deleted","未能確認刪除":"Could not confirm deletion","未提供／未能可靠分段，請查看完整描述或原始連結。":"Not provided or could not be separated reliably. Check the full description or original listing."},hans={"集中整理香港求職機會，追蹤你的每一步申請。":"集中整理香港求职机会，追踪你的每一步申请。","管理你的求職資料與申請紀錄。":"管理你的求职资料与申请纪录。","新增、追蹤及查看完整職位詳情。":"新增、追踪及查看完整职位详情。","點職位名稱或「查看詳情」，查看完整內容。":"点职位名称或「查看详情」，查看完整内容。","搜尋職位或公司":"搜寻职位或公司","職位或公司名稱":"职位或公司名称","申請狀態":"申请状态","所有狀態":"所有状态","Applied · 已申請":"Applied · 已申请","Interview · 面試中":"Interview · 面试中","Offer · 已獲聘":"Offer · 已获聘","Rejected · 未獲取錄":"Rejected · 未获取录","Closed · 已結束":"Closed · 已结束","職位資料":"职位资料","私人備註":"私人备注","JobsDB 連結":"JobsDB 连结","貼上職位文字":"贴上职位文字","手動輸入":"手动输入","JobsDB 職位連結 *":"JobsDB 职位连结 *","貼上整頁或單一職位內容":"贴上整页或单一职位内容","可包含推薦列表。系統會嘗試找出完整主職位，請核對預覽後再儲存。":"可包含推荐列表。系统会尝试找出完整主职位，请核对预览后再储存。","整理職位資料":"整理职位资料","貼上 JobsDB 單一職位連結，自動嘗試讀取。":"贴上 JobsDB 单一职位连结，自动尝试读取。","職位名稱 *":"职位名称 *","地點":"地点","薪資":"薪资","來源":"来源","編輯已整理資料":"编辑已整理资料","修改貼上文字":"修改贴上文字","私人備註（選填）":"私人备注（选填）","重新讀取或整理職位不會清空這裡。":"重新读取或整理职位不会清空这里。","Cover Letter（選填）":"Cover Letter（选填）","全螢幕編輯 ↗":"全荧幕编辑 ↗","拖放求職信到這裡，或點擊選擇檔案":"拖放求职信到这里，或点击选择档案","DOCX／PDF · 最大 5 MB · 選擇後自動填入":"DOCX／PDF · 最大 5 MB · 选择后自动填入","尚未匯入，可直接點文字框編輯。":"尚未汇入，可直接点文字框编辑。","點文字框即可全螢幕編輯。儲存職位時會一起保存。":"点文字框即可全荧幕编辑。储存职位时会一起保存。","申請日期":"申请日期","未修改時使用儲存當天的香港日期，可自行修改。":"未修改时使用储存当天的香港日期，可自行修改。","重新讀取":"重新读取","確認並儲存":"确认并储存","查看／編輯完整求職信 ↗":"查看／编辑完整求职信 ↗","申請日期是你的追蹤紀錄，不代表系統確認已送出申請。 來源到期日期不一定是申請截止日期。":"申请日期是你的追踪纪录，不代表系统确认已送出申请。 来源到期日期不一定是申请截止日期。","原始職位連結":"原始职位连结","補上缺少的來源詳情":"补上缺少的来源详情","已保存的來源詳情不正確？":"已保存的来源详情不正确？","重新讀取會取代來源描述、職責、要求和來源日期， 不修改私人備註、申請日期或求職信。":"重新读取会取代来源描述、职责、要求和来源日期， 不修改私人备注、申请日期或求职信。","重新讀取並取代來源詳情":"重新读取并取代来源详情","申請狀態及日期":"申请状态及日期","狀態":"状态","儲存狀態及日期":"储存状态及日期","Responsibilities · 工作職責":"Responsibilities · 工作职责","Requirements · 職位要求":"Requirements · 职位要求","完整職位描述":"完整职位描述","關閉":"关闭","完成編輯":"完成编辑","刪除這個職位？":"删除这个职位？","會移除這筆追蹤紀錄及求職信，不會刪除原網站的招聘廣告。 此操作無法復原。":"会移除这笔追踪纪录及求职信，不会删除原网站的招聘广告。 此操作无法复原。","確認刪除":"确认删除","主要導覽":"主要导览","關閉新增職位":"关闭新增职位","新增職位分頁":"新增职位分页","選擇或拖放 DOCX 或 PDF 求職信":"选择或拖放 DOCX 或 PDF 求职信","求職信預覽，點擊或輸入以展開編輯":"求职信预览，点击或输入以展开编辑","新增職位的申請狀態":"新增职位的申请状态","關閉詳情":"关闭详情","取消修改並關閉編輯器":"取消修改并关闭编辑器","完整求職信":"完整求职信","在招聘網站複製文字，再貼到這裡……":"在招聘网站复制文字，再贴到这里……","朋友介紹、想問的問題、面試準備……":"朋友介绍、想问的问题、面试准备……","點這裡開始撰寫，或拖入 DOCX／PDF……":"点这里开始撰写，或拖入 DOCX／PDF……","我的求職概況":"我的求职概况","每一次申請，都向前一步。":"每一次申请，都向前一步。","我的職位":"我的职位","已收藏職位":"已收藏职位","已提交申請":"已提交申请","面試進行中":"面试进行中","留住感興趣的機會":"留住感兴趣的机会","清楚記錄每份申請":"清楚记录每份申请","準備好你的下一步":"准备好你的下一步","讓紀錄跟上你的進度。":"让纪录跟上你的进度。","收到回覆後，直接更新職位狀態。面試前，再打開該職位的私人備註和求職信。":"收到回覆后，直接更新职位状态。面试前，再打开该职位的私人备注和求职信。","公司、職位、薪資及地點，直接看見。":"公司、职位、薪资及地点，直接看见。","已申請":"已申请","面試中":"面试中","已獲聘":"已获聘","未獲取錄":"未获取录","已結束":"已结束","私人備註 · 摘要":"私人备注 · 摘要","尚未加入私人備註":"尚未加入私人备注","未提供薪資":"未提供薪资","未提供地點":"未提供地点","其他追蹤資料":"其他追踪资料","已保存求職信":"已保存求职信","尚未加入求職信":"尚未加入求职信","查看詳情":"查看详情","Delete · 刪除":"Delete · 删除","公開首頁":"公开首页","總覽":"总览","個人資料":"个人资料","申請紀錄的概況數字按實際狀態計算；面試及獲聘職位不重複計入「已申請」。":"申请纪录的概况数字按实际状态计算；面试及获聘职位不重复计入「已申请」。","未填寫":"未填写","尚未記錄":"尚未记录","選擇後自動儲存":"选择后自动储存","正在儲存……":"正在储存……","✓ 已儲存":"✓ 已储存","✓ 已儲存；未能重新讀取完整資料。":"✓ 已储存；未能重新读取完整资料。","狀態已更新":"状态已更新","未能確認儲存，請重新整理確認。":"未能确认储存，请重新整理确认。","未能確認狀態更新":"未能确认状态更新","找不到符合條件的職位。":"找不到符合条件的职位。","尚未儲存職位，按 Add Job 新增。":"尚未储存职位，按 Add Job 新增。","正在載入……":"正在载入……","載入失敗，請重新整理。":"载入失败，请重新整理。","載入失敗":"载入失败","來源到期日期":"来源到期日期","儲存時間":"储存时间","尚未填寫，可直接新增。":"尚未填写，可直接新增。","新增求職信 ↗":"新增求职信 ↗","已儲存，但未能重新讀取完整資料。":"已储存，但未能重新读取完整资料。","狀態及申請日期已儲存。":"状态及申请日期已储存。","正在讀取來源詳情……":"正在读取来源详情……","沒有可新增的詳情，原有資料保持不變。":"没有可新增的详情，原有资料保持不变。","來源詳情已更新；私人備註、申請日期和求職信保持不變。":"来源详情已更新；私人备注、申请日期和求职信保持不变。","返回職位預覽":"返回职位预览","職位來源連結（選填，不會自動讀取）":"职位来源连结（选填，不会自动读取）","職位名稱待補填":"职位名称待补填","公司待補填":"公司待补填","職位名稱和公司必填，其他資料選填。":"职位名称和公司必填，其他资料选填。","貼上整頁或單一職位內容，再按「整理職位資料」。":"贴上整页或单一职位内容，再按「整理职位资料」。","Indeed 請改用「貼上職位文字」，複製整頁或目標職位內容後整理。":"Indeed 请改用「贴上职位文字」，复制整页或目标职位内容后整理。","準備讀取……":"准备读取……","正在整理貼上的職位文字……":"正在整理贴上的职位文字……","正在讀取職位資料……":"正在读取职位资料……","職位名稱":"职位名称","已整理主職位，請核對職位、公司及薪資後再儲存。":"已整理主职位，请核对职位、公司及薪资后再储存。","職位資料已讀取，可加入備註或求職信後儲存。":"职位资料已读取，可加入备注或求职信后储存。","未能可靠整理，請調整貼上的內容或手動輸入。":"未能可靠整理，请调整贴上的内容或手动输入。","未能讀取職位，可改用貼上文字或手動輸入。":"未能读取职位，可改用贴上文字或手动输入。","處理逾時，請再試一次。":"处理逾时，请再试一次。","文字已更新，按「整理職位資料」重新整理。":"文字已更新，按「整理职位资料」重新整理。","請先貼上職業頁面文字。":"请先贴上职业页面文字。","修改文字後，重新按「整理職位資料」。":"修改文字后，重新按「整理职位资料」。","只接受 DOCX 或 PDF，原有內容保持不變。":"只接受 DOCX 或 PDF，原有内容保持不变。","檔案須大於 0 且不超過 5 MB。":"档案须大于 0 且不超过 5 MB。","未能取得求職信文字。":"未能取得求职信文字。","求職信不可超過 60,000 字元。":"求职信不可超过 60,000 字元。","讀取逾時，原有內容保持不變。":"读取逾时，原有内容保持不变。","請一次拖入一個 DOCX 或 PDF。":"请一次拖入一个 DOCX 或 PDF。","編輯 Cover Letter":"编辑 Cover Letter","完成後返回新增視窗，儲存職位時一起保存。":"完成后返回新增视窗，储存职位时一起保存。","修改後按「儲存求職信」。":"修改后按「储存求职信」。","儲存求職信":"储存求职信","目前沒有求職信內容。":"目前没有求职信内容。","Cover Letter 已儲存。":"Cover Letter 已储存。","會使用你選擇的日期，儲存後仍可修改。":"会使用你选择的日期，储存后仍可修改。","留空時使用儲存當天的香港日期。":"留空时使用储存当天的香港日期。","請先完成讀取或整理，亦可切換為手動輸入。":"请先完成读取或整理，亦可切换为手动输入。","請填寫職位名稱及公司。":"请填写职位名称及公司。","職位已儲存":"职位已储存","這個連結已儲存，不需重複新增。":"这个连结已储存，不需重复新增。","職位已刪除":"职位已删除","未能確認刪除":"未能确认删除","未提供／未能可靠分段，請查看完整描述或原始連結。":"未提供／未能可靠分段，请查看完整描述或原始连结。","◫ 總覽":"◫ 总览","○ 個人資料":"○ 个人资料","▤ 我的職位":"▤ 我的职位","登入／註冊":"登入／注册","登出":"登出","開啟我的職位":"开启我的职位","管理我的職位 →":"管理我的职位 →","＋ 新增職位":"＋ 新增职位","新增職位":"新增职位","求職信":"求职信","已收藏":"已收藏","刪除":"删除"},traditional={"⌕ Find Jobs":"◫ 總覽","○ My Profile":"○ 個人資料","▤ My Jobs":"▤ 我的職位","Login / Register":"登入／註冊","Logout":"登出","My Jobs":"我的職位","My Profile":"個人資料","Find Jobs":"公開首頁","Open My Jobs":"開啟我的職位","Manage My Jobs →":"管理我的職位 →","＋ Add Job":"＋ 新增職位","Add a job":"新增職位","Cover Letter":"求職信","Saved · 已收藏":"已收藏","Applied · 已申請":"已申請","Interview · 面試中":"面試中","Offer · 已獲聘":"已獲聘","Rejected · 未獲取錄":"未獲取錄","Closed · 已結束":"已結束","Delete · 刪除":"刪除"};
+ const en={"檢視分享原始內容":"View raw share payload","已從分享內容填入，請核對後儲存。":"Filled from shared content. Check details before saving.","已填入職位名稱與連結，請補填公司名稱。":"Job title and link filled. Please enter the company name.","已填入分享連結，但分享內容未包含職位名稱及公司，請手動補填。":"Shared link filled, but no job title or company was included. Please enter them manually.","將":"Drag ","JobTrail 擷取職位":"Capture to JobTrail","拖到書籤列，之後在職位頁按一下即可送到這裡，毋須複製貼上。":" to your bookmarks bar, then click it on a listing page to send the job here without copy and paste.","來源網站阻擋了伺服器讀取。請在職位頁按 Ctrl+A 複製整頁，再貼到這裡；連結會一併保存。":"The source site blocked the server request. Press Ctrl+A on the listing page to copy it, then paste it here; your link will be kept.","⌕ Find Jobs":"◫ Overview","○ My Profile":"○ My profile","▤ My Jobs":"▤ My jobs","Login / Register":"Log in / Sign up","Logout":"Log out","My Jobs":"My jobs","My Profile":"My profile","Find Jobs":"Public homepage","Find your next opportunity.":"Find your next opportunity.","Open My Jobs":"Open my jobs","Manage My Jobs →":"Manage my jobs →","集中整理香港求職機會，追蹤你的每一步申請。":"Organise Hong Kong job opportunities and track each application.","管理你的求職資料與申請紀錄。":"Manage your job-search information and application records.","新增、追蹤及查看完整職位詳情。":"Add and track jobs, and view their full details.","點職位名稱或「查看詳情」，查看完整內容。":"Select a title or View details to see the full record.","搜尋職位或公司":"Search jobs or companies","職位或公司名稱":"Job title or company name","申請狀態":"Application status","所有狀態":"All statuses","Saved · 已收藏":"Saved","Applied · 已申請":"Applied","Interview · 面試中":"Interview","Offer · 已獲聘":"Offer","Rejected · 未獲取錄":"Rejected","Closed · 已結束":"Closed","重新整理":"Refresh","＋ Add Job":"＋ Add job","Add a job":"Add a job","職位資料":"Job details","私人備註":"Private notes","Cover Letter":"Cover letter","JobsDB 連結":"JobsDB link","貼上職位文字":"Paste job text","手動輸入":"Manual entry","JobsDB 職位連結 *":"JobsDB listing URL *","貼上整頁或單一職位內容":"Paste the full page or one listing","可包含推薦列表。系統會嘗試找出完整主職位，請核對預覽後再儲存。":"Recommended listings can be included. Check the main listing in the preview before saving.","整理職位資料":"Organise job details","貼上 JobsDB 單一職位連結，自動嘗試讀取。":"Paste a single JobsDB listing URL to try reading it automatically.","職位名稱 *":"Job title *","公司／刊登者 *":"Company / advertiser *","地點":"Location","薪資":"Salary","來源":"Source","編輯已整理資料":"Edit organised details","修改貼上文字":"Edit pasted text","私人備註（選填）":"Private notes (optional)","重新讀取或整理職位不會清空這裡。":"Reading or organising a listing again will not clear these notes.","Cover Letter（選填）":"Cover letter (optional)","全螢幕編輯 ↗":"Full-screen editor ↗","拖放求職信到這裡，或點擊選擇檔案":"Drop a cover letter here or select a file","DOCX／PDF · 最大 5 MB · 選擇後自動填入":"DOCX / PDF · Up to 5 MB · Text is filled in after selection","尚未匯入，可直接點文字框編輯。":"No file imported. You can edit the text directly.","點文字框即可全螢幕編輯。儲存職位時會一起保存。":"Select the text box for full-screen editing. The letter is saved with the job.","申請日期":"Application date","未修改時使用儲存當天的香港日期，可自行修改。":"Unless changed, the Hong Kong date on the day you save will be used.","重新讀取":"Read again","取消":"Cancel","確認並儲存":"Confirm and save","查看／編輯完整求職信 ↗":"View / edit full cover letter ↗","申請日期是你的追蹤紀錄，不代表系統確認已送出申請。 來源到期日期不一定是申請截止日期。":"The application date is your tracking record, not proof of submission. A source expiry date may not be the application deadline.","原始職位連結":"Original listing","補上缺少的來源詳情":"Fill missing source details","已保存的來源詳情不正確？":"Are the saved source details incorrect?","重新讀取會取代來源描述、職責、要求和來源日期， 不修改私人備註、申請日期或求職信。":"Reading again replaces source description, responsibilities, requirements and dates, but not notes, application date or cover letter.","重新讀取並取代來源詳情":"Read again and replace source details","申請狀態及日期":"Application status and date","狀態":"Status","儲存狀態及日期":"Save status and date","Responsibilities · 工作職責":"Responsibilities","Requirements · 職位要求":"Requirements","完整職位描述":"Full job description","關閉":"Close","取消修改":"Cancel changes","完成編輯":"Done editing","刪除這個職位？":"Delete this job?","會移除這筆追蹤紀錄及求職信，不會刪除原網站的招聘廣告。 此操作無法復原。":"This removes your tracking record and cover letter, not the original listing. This cannot be undone.","確認刪除":"Confirm deletion","目前位置":"Current page","主要導覽":"Main navigation","關閉新增職位":"Close add-job dialog","新增職位分頁":"Add-job tabs","選擇或拖放 DOCX 或 PDF 求職信":"Select or drop a DOCX or PDF cover letter","求職信預覽，點擊或輸入以展開編輯":"Cover letter preview; select or type to open the editor","新增職位的申請狀態":"New job application status","關閉詳情":"Close details","取消修改並關閉編輯器":"Cancel changes and close editor","完整求職信":"Full cover letter","通知":"Notifications","在招聘網站複製文字，再貼到這裡……":"Copy listing text from the recruitment site and paste it here…","朋友介紹、想問的問題、面試準備……":"Referrals, questions to ask, interview preparation…","點這裡開始撰寫，或拖入 DOCX／PDF……":"Select to start writing, or drop a DOCX / PDF…","我的求職概況":"My job search overview","每一次申請，都向前一步。":"Every application is a step forward.","我的職位":"My jobs","已收藏職位":"Saved jobs","已提交申請":"Applications sent","面試進行中":"Interviews","留住感興趣的機會":"Keep promising opportunities","清楚記錄每份申請":"Keep track of every application","準備好你的下一步":"Prepare your next step","讓紀錄跟上你的進度。":"Keep your records up to date.","收到回覆後，直接更新職位狀態。面試前，再打開該職位的私人備註和求職信。":"Update the status when you hear back. Before an interview, revisit the notes and cover letter for that job.","公司、職位、薪資及地點，直接看見。":"Company, title, salary and location, at a glance.","已收藏":"Saved","已申請":"Applied","面試中":"Interview","已獲聘":"Offer","未獲取錄":"Rejected","已結束":"Closed","私人備註 · 摘要":"Private notes · Summary","尚未加入私人備註":"No private notes yet","未提供薪資":"Salary not provided","未提供地點":"Location not provided","其他追蹤資料":"More tracking details","已保存求職信":"Cover letter saved","尚未加入求職信":"No cover letter yet","查看詳情":"View details","Delete · 刪除":"Delete","公開首頁":"Public homepage","總覽":"Overview","個人資料":"My profile","申請紀錄的概況數字按實際狀態計算；面試及獲聘職位不重複計入「已申請」。":"Overview counts use exact current statuses. Interview and offer records are not counted again under Applied.","未提供":"Not provided","未填寫":"Not added","尚未記錄":"Not recorded","已保存":"Saved","選擇後自動儲存":"Changes save automatically","正在儲存……":"Saving…","✓ 已儲存":"✓ Saved","✓ 已儲存；未能重新讀取完整資料。":"✓ Saved; full details could not be refreshed.","狀態已更新":"Status updated","未能確認儲存，請重新整理確認。":"Could not confirm the save. Refresh to check.","未能確認狀態更新":"Could not confirm the status update","找不到符合條件的職位。":"No matching jobs.","尚未儲存職位，按 Add Job 新增。":"No saved jobs yet. Select Add job to begin.","正在載入……":"Loading…","載入失敗，請重新整理。":"Could not load jobs. Refresh to try again.","載入失敗":"Could not load jobs","刊登日期":"Posted date","來源到期日期":"Source expiry date","儲存時間":"Saved at","尚未填寫，可直接新增。":"No cover letter yet. You can add one.","新增求職信 ↗":"Add cover letter ↗","已儲存，但未能重新讀取完整資料。":"Saved, but full details could not be refreshed.","狀態及申請日期已儲存。":"Status and application date saved.","正在讀取來源詳情……":"Reading source details…","沒有可新增的詳情，原有資料保持不變。":"No new details were found. Existing content is unchanged.","來源詳情已更新；私人備註、申請日期和求職信保持不變。":"Source details updated. Private notes, application date and cover letter are unchanged.","返回職位預覽":"Back to job preview","職位來源連結（選填，不會自動讀取）":"Source URL (optional; not read automatically)","職位名稱待補填":"Job title needed","公司待補填":"Company needed","尚未提供完整描述。":"Full description not provided.","職位名稱和公司必填，其他資料選填。":"Job title and company are required. Other fields are optional.","貼上整頁或單一職位內容，再按「整理職位資料」。":"Paste the full page or one listing, then select Organise job details.","Indeed 請改用「貼上職位文字」，複製整頁或目標職位內容後整理。":"For Indeed, use Paste job text and copy the full page or target listing.","準備讀取……":"Preparing to read…","正在整理……":"Organising…","正在整理貼上的職位文字……":"Organising pasted job text…","正在讀取職位資料……":"Reading job details…","職位名稱":"Job title","公司":"Company","已整理主職位，請核對職位、公司及薪資後再儲存。":"Main listing organised. Check the job title, company and salary before saving.","職位資料已讀取，可加入備註或求職信後儲存。":"Job details loaded. You can add notes or a cover letter before saving.","未能可靠整理，請調整貼上的內容或手動輸入。":"Could not reliably organise the text. Adjust it or enter details manually.","未能讀取職位，可改用貼上文字或手動輸入。":"Could not read the listing. Try pasted text or manual entry.","處理逾時，請再試一次。":"Request timed out. Please try again.","文字已更新，按「整理職位資料」重新整理。":"Text changed. Select Organise job details again.","請先貼上職業頁面文字。":"Paste the listing text first.","修改文字後，重新按「整理職位資料」。":"After changing the text, select Organise job details again.","只接受 DOCX 或 PDF，原有內容保持不變。":"Only DOCX or PDF files are accepted. Existing content is unchanged.","檔案須大於 0 且不超過 5 MB。":"The file must be larger than 0 and no larger than 5 MB.","未能取得求職信文字。":"Could not extract cover letter text.","求職信不可超過 60,000 字元。":"The cover letter cannot exceed 60,000 characters.","讀取逾時，原有內容保持不變。":"Reading timed out. Existing content is unchanged.","請一次拖入一個 DOCX 或 PDF。":"Drop one DOCX or PDF file at a time.","編輯 Cover Letter":"Edit cover letter","完成後返回新增視窗，儲存職位時一起保存。":"Return to the add-job dialog when done. The letter is saved with the job.","修改後按「儲存求職信」。":"After editing, select Save cover letter.","儲存求職信":"Save cover letter","目前沒有求職信內容。":"No cover letter content yet.","Cover Letter 已儲存。":"Cover letter saved.","會使用你選擇的日期，儲存後仍可修改。":"Your chosen date will be used. You can change it after saving.","留空時使用儲存當天的香港日期。":"If blank, the Hong Kong date on the day you save will be used.","請先完成讀取或整理，亦可切換為手動輸入。":"Finish reading or organising first, or switch to manual entry.","請填寫職位名稱及公司。":"Enter a job title and company.","職位已儲存":"Job saved","這個連結已儲存，不需重複新增。":"This link is already saved. You do not need to add it again.","職位已刪除":"Job deleted","未能確認刪除":"Could not confirm deletion","未提供／未能可靠分段，請查看完整描述或原始連結。":"Not provided or could not be separated reliably. Check the full description or original listing."},hans={"檢視分享原始內容":"查看分享原始内容","已從分享內容填入，請核對後儲存。":"已从分享内容填入，请核对后储存。","已填入職位名稱與連結，請補填公司名稱。":"已填入职位名称与连结，请补填公司名称。","已填入分享連結，但分享內容未包含職位名稱及公司，請手動補填。":"已填入分享连结，但分享内容未包含职位名称及公司，请手动补填。","集中整理香港求職機會，追蹤你的每一步申請。":"集中整理香港求职机会，追踪你的每一步申请。","管理你的求職資料與申請紀錄。":"管理你的求职资料与申请纪录。","新增、追蹤及查看完整職位詳情。":"新增、追踪及查看完整职位详情。","點職位名稱或「查看詳情」，查看完整內容。":"点职位名称或「查看详情」，查看完整内容。","搜尋職位或公司":"搜寻职位或公司","職位或公司名稱":"职位或公司名称","申請狀態":"申请状态","所有狀態":"所有状态","Applied · 已申請":"Applied · 已申请","Interview · 面試中":"Interview · 面试中","Offer · 已獲聘":"Offer · 已获聘","Rejected · 未獲取錄":"Rejected · 未获取录","Closed · 已結束":"Closed · 已结束","職位資料":"职位资料","私人備註":"私人备注","JobsDB 連結":"JobsDB 连结","貼上職位文字":"贴上职位文字","手動輸入":"手动输入","JobsDB 職位連結 *":"JobsDB 职位连结 *","貼上整頁或單一職位內容":"贴上整页或单一职位内容","可包含推薦列表。系統會嘗試找出完整主職位，請核對預覽後再儲存。":"可包含推荐列表。系统会尝试找出完整主职位，请核对预览后再储存。","整理職位資料":"整理职位资料","貼上 JobsDB 單一職位連結，自動嘗試讀取。":"贴上 JobsDB 单一职位连结，自动尝试读取。","職位名稱 *":"职位名称 *","地點":"地点","薪資":"薪资","來源":"来源","編輯已整理資料":"编辑已整理资料","修改貼上文字":"修改贴上文字","私人備註（選填）":"私人备注（选填）","重新讀取或整理職位不會清空這裡。":"重新读取或整理职位不会清空这里。","Cover Letter（選填）":"Cover Letter（选填）","全螢幕編輯 ↗":"全荧幕编辑 ↗","拖放求職信到這裡，或點擊選擇檔案":"拖放求职信到这里，或点击选择档案","DOCX／PDF · 最大 5 MB · 選擇後自動填入":"DOCX／PDF · 最大 5 MB · 选择后自动填入","尚未匯入，可直接點文字框編輯。":"尚未汇入，可直接点文字框编辑。","點文字框即可全螢幕編輯。儲存職位時會一起保存。":"点文字框即可全荧幕编辑。储存职位时会一起保存。","申請日期":"申请日期","未修改時使用儲存當天的香港日期，可自行修改。":"未修改时使用储存当天的香港日期，可自行修改。","重新讀取":"重新读取","確認並儲存":"确认并储存","查看／編輯完整求職信 ↗":"查看／编辑完整求职信 ↗","申請日期是你的追蹤紀錄，不代表系統確認已送出申請。 來源到期日期不一定是申請截止日期。":"申请日期是你的追踪纪录，不代表系统确认已送出申请。 来源到期日期不一定是申请截止日期。","原始職位連結":"原始职位连结","補上缺少的來源詳情":"补上缺少的来源详情","已保存的來源詳情不正確？":"已保存的来源详情不正确？","重新讀取會取代來源描述、職責、要求和來源日期， 不修改私人備註、申請日期或求職信。":"重新读取会取代来源描述、职责、要求和来源日期， 不修改私人备注、申请日期或求职信。","重新讀取並取代來源詳情":"重新读取并取代来源详情","申請狀態及日期":"申请状态及日期","狀態":"状态","儲存狀態及日期":"储存状态及日期","Responsibilities · 工作職責":"Responsibilities · 工作职责","Requirements · 職位要求":"Requirements · 职位要求","完整職位描述":"完整职位描述","關閉":"关闭","完成編輯":"完成编辑","刪除這個職位？":"删除这个职位？","會移除這筆追蹤紀錄及求職信，不會刪除原網站的招聘廣告。 此操作無法復原。":"会移除这笔追踪纪录及求职信，不会删除原网站的招聘广告。 此操作无法复原。","確認刪除":"确认删除","主要導覽":"主要导览","關閉新增職位":"关闭新增职位","新增職位分頁":"新增职位分页","選擇或拖放 DOCX 或 PDF 求職信":"选择或拖放 DOCX 或 PDF 求职信","求職信預覽，點擊或輸入以展開編輯":"求职信预览，点击或输入以展开编辑","新增職位的申請狀態":"新增职位的申请状态","關閉詳情":"关闭详情","取消修改並關閉編輯器":"取消修改并关闭编辑器","完整求職信":"完整求职信","在招聘網站複製文字，再貼到這裡……":"在招聘网站复制文字，再贴到这里……","朋友介紹、想問的問題、面試準備……":"朋友介绍、想问的问题、面试准备……","點這裡開始撰寫，或拖入 DOCX／PDF……":"点这里开始撰写，或拖入 DOCX／PDF……","我的求職概況":"我的求职概况","每一次申請，都向前一步。":"每一次申请，都向前一步。","我的職位":"我的职位","已收藏職位":"已收藏职位","已提交申請":"已提交申请","面試進行中":"面试进行中","留住感興趣的機會":"留住感兴趣的机会","清楚記錄每份申請":"清楚记录每份申请","準備好你的下一步":"准备好你的下一步","讓紀錄跟上你的進度。":"让纪录跟上你的进度。","收到回覆後，直接更新職位狀態。面試前，再打開該職位的私人備註和求職信。":"收到回覆后，直接更新职位状态。面试前，再打开该职位的私人备注和求职信。","公司、職位、薪資及地點，直接看見。":"公司、职位、薪资及地点，直接看见。","已申請":"已申请","面試中":"面试中","已獲聘":"已获聘","未獲取錄":"未获取录","已結束":"已结束","私人備註 · 摘要":"私人备注 · 摘要","尚未加入私人備註":"尚未加入私人备注","未提供薪資":"未提供薪资","未提供地點":"未提供地点","其他追蹤資料":"其他追踪资料","已保存求職信":"已保存求职信","尚未加入求職信":"尚未加入求职信","查看詳情":"查看详情","Delete · 刪除":"Delete · 删除","公開首頁":"公开首页","總覽":"总览","個人資料":"个人资料","申請紀錄的概況數字按實際狀態計算；面試及獲聘職位不重複計入「已申請」。":"申请纪录的概况数字按实际状态计算；面试及获聘职位不重复计入「已申请」。","未填寫":"未填写","尚未記錄":"尚未记录","選擇後自動儲存":"选择后自动储存","正在儲存……":"正在储存……","✓ 已儲存":"✓ 已储存","✓ 已儲存；未能重新讀取完整資料。":"✓ 已储存；未能重新读取完整资料。","狀態已更新":"状态已更新","未能確認儲存，請重新整理確認。":"未能确认储存，请重新整理确认。","未能確認狀態更新":"未能确认状态更新","找不到符合條件的職位。":"找不到符合条件的职位。","尚未儲存職位，按 Add Job 新增。":"尚未储存职位，按 Add Job 新增。","正在載入……":"正在载入……","載入失敗，請重新整理。":"载入失败，请重新整理。","載入失敗":"载入失败","來源到期日期":"来源到期日期","儲存時間":"储存时间","尚未填寫，可直接新增。":"尚未填写，可直接新增。","新增求職信 ↗":"新增求职信 ↗","已儲存，但未能重新讀取完整資料。":"已储存，但未能重新读取完整资料。","狀態及申請日期已儲存。":"状态及申请日期已储存。","正在讀取來源詳情……":"正在读取来源详情……","沒有可新增的詳情，原有資料保持不變。":"没有可新增的详情，原有资料保持不变。","來源詳情已更新；私人備註、申請日期和求職信保持不變。":"来源详情已更新；私人备注、申请日期和求职信保持不变。","返回職位預覽":"返回职位预览","職位來源連結（選填，不會自動讀取）":"职位来源连结（选填，不会自动读取）","職位名稱待補填":"职位名称待补填","公司待補填":"公司待补填","職位名稱和公司必填，其他資料選填。":"职位名称和公司必填，其他资料选填。","貼上整頁或單一職位內容，再按「整理職位資料」。":"贴上整页或单一职位内容，再按「整理职位资料」。","Indeed 請改用「貼上職位文字」，複製整頁或目標職位內容後整理。":"Indeed 请改用「贴上职位文字」，复制整页或目标职位内容后整理。","準備讀取……":"准备读取……","正在整理貼上的職位文字……":"正在整理贴上的职位文字……","正在讀取職位資料……":"正在读取职位资料……","職位名稱":"职位名称","已整理主職位，請核對職位、公司及薪資後再儲存。":"已整理主职位，请核对职位、公司及薪资后再储存。","職位資料已讀取，可加入備註或求職信後儲存。":"职位资料已读取，可加入备注或求职信后储存。","未能可靠整理，請調整貼上的內容或手動輸入。":"未能可靠整理，请调整贴上的内容或手动输入。","未能讀取職位，可改用貼上文字或手動輸入。":"未能读取职位，可改用贴上文字或手动输入。","處理逾時，請再試一次。":"处理逾时，请再试一次。","文字已更新，按「整理職位資料」重新整理。":"文字已更新，按「整理职位资料」重新整理。","請先貼上職業頁面文字。":"请先贴上职业页面文字。","修改文字後，重新按「整理職位資料」。":"修改文字后，重新按「整理职位资料」。","只接受 DOCX 或 PDF，原有內容保持不變。":"只接受 DOCX 或 PDF，原有内容保持不变。","檔案須大於 0 且不超過 5 MB。":"档案须大于 0 且不超过 5 MB。","未能取得求職信文字。":"未能取得求职信文字。","求職信不可超過 60,000 字元。":"求职信不可超过 60,000 字元。","讀取逾時，原有內容保持不變。":"读取逾时，原有内容保持不变。","請一次拖入一個 DOCX 或 PDF。":"请一次拖入一个 DOCX 或 PDF。","編輯 Cover Letter":"编辑 Cover Letter","完成後返回新增視窗，儲存職位時一起保存。":"完成后返回新增视窗，储存职位时一起保存。","修改後按「儲存求職信」。":"修改后按「储存求职信」。","儲存求職信":"储存求职信","目前沒有求職信內容。":"目前没有求职信内容。","Cover Letter 已儲存。":"Cover Letter 已储存。","會使用你選擇的日期，儲存後仍可修改。":"会使用你选择的日期，储存后仍可修改。","留空時使用儲存當天的香港日期。":"留空时使用储存当天的香港日期。","請先完成讀取或整理，亦可切換為手動輸入。":"请先完成读取或整理，亦可切换为手动输入。","請填寫職位名稱及公司。":"请填写职位名称及公司。","職位已儲存":"职位已储存","這個連結已儲存，不需重複新增。":"这个连结已储存，不需重复新增。","職位已刪除":"职位已删除","未能確認刪除":"未能确认删除","未提供／未能可靠分段，請查看完整描述或原始連結。":"未提供／未能可靠分段，请查看完整描述或原始连结。","◫ 總覽":"◫ 总览","○ 個人資料":"○ 个人资料","▤ 我的職位":"▤ 我的职位","登入／註冊":"登入／注册","登出":"登出","開啟我的職位":"开启我的职位","管理我的職位 →":"管理我的职位 →","＋ 新增職位":"＋ 新增职位","新增職位":"新增职位","求職信":"求职信","已收藏":"已收藏","刪除":"删除"},traditional={"⌕ Find Jobs":"◫ 總覽","○ My Profile":"○ 個人資料","▤ My Jobs":"▤ 我的職位","Login / Register":"登入／註冊","Logout":"登出","My Jobs":"我的職位","My Profile":"個人資料","Find Jobs":"公開首頁","Open My Jobs":"開啟我的職位","Manage My Jobs →":"管理我的職位 →","＋ Add Job":"＋ 新增職位","Add a job":"新增職位","Cover Letter":"求職信","Saved · 已收藏":"已收藏","Applied · 已申請":"已申請","Interview · 面試中":"面試中","Offer · 已獲聘":"已獲聘","Rejected · 未獲取錄":"未獲取錄","Closed · 已結束":"已結束","Delete · 刪除":"刪除"};
  const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
  let lang='zh-Hant';try{const x=localStorage.getItem('jobtrail-language');if(['zh-Hant','en','zh-Hans'].includes(x))lang=x;}catch(e){}
  const t=s=>lang==='en'?(en[s]||s):lang==='zh-Hans'?(hans[traditional[s]||s]||hans[s]||traditional[s]||s):(traditional[s]||s);
  const E=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
  const byId=id=>document.getElementById(id);
  const ui=(tag,cls,key)=>{const n=E(tag,cls,t(key));n.dataset.jtKey=key;return n;};
- const protectedSelector='.job-title,.company,.auth-user,.pre,.experience-highlight,.jt-salary:not(.missing),.jt-location,.jt-notes p,.jt-card-logo,#detail-title,#detail-company,#detail-notes,#preview-title,#preview-company,#preview-description,input,textarea,[contenteditable=true]';
+ const protectedSelector='.job-title,.company,.auth-user,.pre,.experience-highlight,.jt-salary:not(.missing),.jt-location,.jt-notes p,.jt-card-logo,#detail-title,#detail-company,#detail-notes,#preview-title,#preview-company,#preview-description,#share-debug-raw,input,textarea,[contenteditable=true]';
  const targets='label,option,button:not(.job-title),.sidebar .nav a,.auth-area a,#home-page h1,#home-page .muted,#home-page .actions a,#profile-page h1,#profile-page h2,#profile-page p,#profile-page .panel a,#jobs-page h1,#jobs-page .heading-copy p,.editor-note,.drop-zone strong,.drop-zone span,dialog h2,summary,#breadcrumb,#list-summary,#import-status,#upload-message,#form-error-text,#detail-feedback,#letter-editor-title,#letter-editor-subtitle,#letter-editor-message,#saved-letter-status,#delete-description,#date-help,#detail-dialog .small,.toast h3,#detail-link,.job-status-message,.empty,.job .actions a,#delete-dialog p';
  const textMemory=new WeakMap(),attrMemory=new WeakMap();let queued=false;
  function phrase(s){
