@@ -21,10 +21,10 @@ RESP = {'responsibilities', 'key responsibilities', 'job responsibilities', 'job
 REQ = {'requirements', 'job requirements', 'qualifications', 'technical qualifications', 'what you will need', 'what you need', 'what we’re looking for', "what we're looking for", '任職要求', '職位要求', '資格'}
 OTHER = {'benefits', 'fringe benefits', 'how to apply', 'nice to have', 'what we offer', 'we offer', 'about the role', 'about the job', 'unlock job insights', 'employer questions', 'featured jobs', 'company overview', '公司概覽', '福利', '待遇', '技能', 'skills', 'more information', '更多資料', 'location', 'work location', '工作地點', 'shift', 'scheduled weekly hours', 'worker type', 'employment type', 'employee type', '工種', 'd&i statement', 'education', 'experience', 'application question(s)'}
 # Site chrome from a full-page (Ctrl+A) copy; never a job title or company.
-NAV = {'skip to content', 'jobsdb', 'indeed', 'ctgoodjobs', 'english', 'sign in', 'sign out', 'register', 'employer site', 'job search', 'people search', 'career advice', 'companies', 'graduates', 'new', 'view all jobs', 'featured jobs', 'unlock job insights', 'employer questions', 'explore site', '主頁', '公司評論', '薪資指南', '履歷', '登入', '保存職位', 'save', 'save job', 'report', 'print', 'channels', 'ptgoodjobs'}
+NAV = {'skip to content', 'jobsdb', 'indeed', 'ctgoodjobs', 'english', 'sign in', 'sign out', 'register', 'employer site', 'job search', 'people search', 'career advice', 'companies', 'graduates', 'new', 'view all jobs', '查看所有職位', '查看所有职位', '解鎖職位分析', '僱主提問', '舉報此招聘廣告', 'featured jobs', 'unlock job insights', 'employer questions', 'explore site', '主頁', '公司評論', '薪資指南', '履歷', '登入', '保存職位', 'save', 'save job', 'report', 'print', 'channels', 'ptgoodjobs'}
 APPLY = {'立即申請', '立即申请', '立即應徵', '直接申請', '透過公司網站應徵', '透過公司網站申請', '通过公司网站申请', '在公司網站申請', 'apply now', 'apply on company site', 'apply on company website', 'apply on employer site', 'apply on employer website'}
 HEADER_TAGS = {'full time', 'part time', 'contract', 'permanent', 'temporary', 'freelance', 'internship', 'full-time', 'part-time', 'fresh graduate', '全職', '兼職', '合約', '永久', '臨時', '實習'}
-REC_HEADINGS = {'unlock job insights', 'employer questions', 'featured jobs', 'recommended jobs', 'similar jobs', 'more jobs', 'jobs you may also like', 'jobs you might also like', 'people also viewed', 'hot courses', '熱門課程', '推薦職位', '相關職位', '類似職位'}
+REC_HEADINGS = {'unlock job insights', 'employer questions', 'featured jobs', 'recommended jobs', 'similar jobs', 'more jobs', 'jobs you may also like', 'jobs you might also like', 'people also viewed', 'hot courses', '熱門課程', '推薦職位', '相關職位', '類似職位', '解鎖職位分析', '僱主提問'}
 CTGOODJOBS_NAV = {
     'career kit', 'company profiles', 'learning', 'resources', 'videos',
     '中文', 'login', 'whatsapp chatbot', 'ptgoodjobs (搵工快)',
@@ -123,6 +123,18 @@ def parse_posted_line(line, today):
     if k in {'posted today', 'posted just now'}:
         return today.isoformat()
     if k == 'posted yesterday':
+        return (today - timedelta(days=1)).isoformat()
+    match = re.fullmatch(r'posted(?: on)? (\d+)\s*(?:h|hours?|mins?|minutes?) ago', k)
+    if match:
+        return today.isoformat()
+    # Chinese JobsDB mobile header, e.g. 刊登於6 小時前 / 刊登於3天前.
+    match = re.fullmatch(r'刊登於\s*(\d+)\s*(分鐘|小時|天|日)前', k)
+    if match:
+        days = int(match.group(1)) if match.group(2) in {'天', '日'} else 0
+        return (today - timedelta(days=days)).isoformat()
+    if k in {'刊登於今天', '刊登於今日', '刊登於剛剛'}:
+        return today.isoformat()
+    if k == '刊登於昨天':
         return (today - timedelta(days=1)).isoformat()
     return None
 
@@ -335,14 +347,14 @@ def build_paste_preview(text, source_url=None, today=None):
         # JobsDB listing header: title / company / "View all jobs" / location.
         # Anchoring here avoids the site navigation a full-page copy starts with.
         for pos, k in enumerate(keys):
-            if k != 'view all jobs' or pos < 2:
+            if k not in {'view all jobs', '查看所有職位', '查看所有职位'} or pos < 2:
                 continue
             title, company = names[pos - 2], clean_company(names[pos - 1])
             if not (valid_identity(title) and valid_identity(company)) or title == company:
                 continue
             body_start = next((i for i in range(pos + 1, len(keys))
                                if keys[i] in RESP | REQ | DESCRIPTION
-                               or keys[i].split(':', 1)[0].strip() in RESP | REQ | {'about the role', 'about the job'}), None)
+                               or keys[i].split(':', 1)[0].strip() in RESP | REQ | {'about the role', 'about the job', 'about us', '關於我們'}), None)
             if body_start is None:
                 continue
             metadata = names[pos + 1:body_start]
