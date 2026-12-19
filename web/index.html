@@ -2798,13 +2798,14 @@ body,main{background:#fbfdfb!important;color:#203a32!important}.site-header{back
       ]);
       let importReceived = false;
       window.addEventListener("message", event => {
-        if (importReceived || !importOrigins.has(event.origin)) return;
+        if (importReceived || busy || saving || !importOrigins.has(event.origin)) return;
         const data = event.data;
         if (!data || data.type !== "jobtrail-import" ||
             typeof data.text !== "string" || !data.text.trim() ||
             data.text.length > 200000) return;
-        importReceived = true;
         $("add-job").click();
+        if (!$("add-dialog").open) return;
+        importReceived = true;
         setMode("paste");
         pasteSourceUrl = typeof data.url === "string" ? data.url : "";
         $("paste-text").value = data.text;
