@@ -4,6 +4,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#147d70">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon-192.png">
   <title>JobTrail HK</title>
 
   <style>
@@ -2932,6 +2935,46 @@ body,main{background:#fbfdfb!important;color:#203a32!important}.site-header{back
         $("paste-text").value = data.text;
         $("parse-paste").click();
       });
+    }
+
+    // PWA share target: JobsDB/Indeed/CTgoodjobs app share sheet sends
+    // share_title/share_text/share_url here (see manifest.webmanifest).
+    const shareParams = new URLSearchParams(location.search);
+    const sharedTitle = (shareParams.get("share_title") || "").trim();
+    const sharedText = [sharedTitle, shareParams.get("share_text")]
+      .filter(Boolean).join("\n").trim();
+    const sharedUrl = shareParams.get("share_url") ||
+      (sharedText.match(/https?:\/\/[^\s]+/) || [""])[0];
+    if (sharedText || sharedUrl) {
+      history.replaceState(null, "", location.pathname + "?view=jobs");
+      $("add-job").click();
+      if ($("add-dialog").open) {
+        if (sharedText.length > 200) {
+          setMode("paste");
+          pasteSourceUrl = sharedUrl;
+          $("paste-text").value = sharedText;
+          $("parse-paste").click();
+        } else if (sharedText.replace(sharedUrl, "").trim()) {
+          // App share sheets usually send only a title plus the link.
+          // Keep the title instead of sending the link to the blocked
+          // server fetch, which would drop it and land on a blank paste.
+          setMode("manual");
+          pasteSourceUrl = sharedUrl;
+          $("job-url").value = sharedUrl;
+          $("job-title").value = (sharedTitle ||
+            sharedText.replace(sharedUrl, "").trim().split("\n")[0]
+          ).slice(0, 200);
+          $("job-company").focus();
+        } else {
+          setMode("link");
+          $("job-url").value = sharedUrl;
+          pasteSourceUrl = sharedUrl;
+        }
+      }
+    }
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
 
     syncControls();
