@@ -276,6 +276,150 @@ def test_ctgoodjobs_full_page_copy():
     assert 'Medical insurance' not in job['requirements']
 
 
+CTGOODJOBS_NAV_LINES = [
+    'Career Kit',
+    'Company Profiles',
+    'Learning',
+    'Resources',
+    'Videos',
+    'Channels',
+    '中文',
+    'Login',
+    'Register',
+    'Employer Site',
+    'PTgoodjobs (搵工快)',
+    'WhatsApp Chatbot',
+    'Finance',
+    'Graduate',
+    'Civil Service',
+    'Human Resources',
+    'IT',
+    'NGO',
+    'Tools',
+    'AI CV Analyzer',
+]
+
+CTGOODJOBS_BODY_AND_TAIL = [
+    'Responsibilities:',
+    'Design, develop, and maintain Java enterprise applications.',
+    'Collaborate with business analysts and QA teams.',
+    'Requirements:',
+    'Degree in Computer Science or equivalent.',
+    '3+ years experience in Java and Spring Boot.',
+    'Skills',
+    'Java',
+    'Spring Boot',
+    'SQL',
+    'More Information',
+    'Salary',
+    '38,000 - 48,000 / month',
+    'Benefits',
+    'Medical insurance',
+    'Performance bonus',
+    'Job Function',
+    'Information Technology > Software Development',
+    'Hot Courses',
+    'Professional Certificate in Java Microservices',
+    'HK Training Centre',
+    'Recommended Jobs',
+    'Senior / Backend Developer (Java Spring Boot)',
+    'Currenxie',
+    'Hong Kong > Others',
+    'Central',
+    '50,000 - 65,000 / month',
+    'Posted on 2d ago',
+    '© Copyright 2026 Career Times Online Limited',
+]
+
+
+def _assert_ctgoodjobs_listing(result):
+    job = result['job']
+    assert result['can_save']
+    assert job['title'] == 'Java Programmer / Software Developer ($33K - $48K)'
+    assert job['company'] == 'CL Technical Services Limited'
+    assert job['location'] is None
+    assert '38,000 - 48,000' in (job['salary'] or '')
+    assert job['posted_at'] == '2026-12-03'
+    assert job['source'] == 'CTgoodjobs'
+    assert 'Career Kit' not in job['description']
+    assert 'Channels' not in job['description']
+    assert 'AI CV Analyzer' not in job['description']
+    assert 'Hot Courses' not in job['description']
+    assert 'Java Microservices' not in job['description']
+    assert 'HK Training Centre' not in job['description']
+    assert 'Currenxie' not in job['description']
+    assert 'Hong Kong > Others' not in job['description']
+    assert 'Central' not in job['description']
+    assert 'Career Times' not in job['description']
+    assert 'Java enterprise applications' in job['responsibilities']
+    assert 'Spring Boot' in job['requirements']
+    assert 'Medical insurance' not in job['requirements']
+
+
+@pytest.mark.parametrize('header_lines', [
+    pytest.param([
+        'Java Programmer / Software Developer ($33K - $48K)',
+        'CL Technical Services Limited',
+        'Posted on 16d ago',
+        'Report',
+        'Print',
+        'Apply Now',
+        'Save Job',
+        'Jobs Description',
+        'Company Overview',
+    ], id='reading_order'),
+    pytest.param([
+        'Posted on 16d ago',
+        'Report',
+        'Print',
+        'Company Overview',
+        'Java Programmer / Software Developer ($33K - $48K)',
+        'Save Job',
+        'CL Technical Services Limited',
+        'Apply Now',
+        'Jobs Description',
+    ], id='posted_before_title_and_interleaved_tabs'),
+    pytest.param([
+        'Jobs Description',
+        'Company Overview',
+        'Posted on 16d ago',
+        'Report',
+        'Print',
+        'Apply Now',
+        'Save Job',
+        'Java Programmer / Software Developer ($33K - $48K)',
+        'CL Technical Services Limited',
+    ], id='tabs_and_actions_before_title_and_company'),
+    pytest.param([
+        'Posted on 16d ago',
+        'Java Programmer / Software Developer ($33K - $48K)',
+        'Jobs Description',
+        'Company Overview',
+        'Report',
+        'Print',
+        'Save Job',
+        'CL Technical Services Limited',
+        'Apply Now',
+    ], id='title_and_company_split_across_tabs'),
+    pytest.param([
+        'Posted on 16d ago',
+        'Report',
+        'Print',
+        'Apply Now',
+        'Save Job',
+        'Java Programmer / Software Developer ($33K - $48K)',
+        'CL Technical Services Limited',
+    ], id='posted_before_title_without_description_heading'),
+])
+def test_ctgoodjobs_header_order_variants(header_lines):
+    """CTgoodjobs capture must not depend on exact DOM extraction order of header elements."""
+    from datetime import date
+
+    text = '\n'.join(CTGOODJOBS_NAV_LINES + header_lines + CTGOODJOBS_BODY_AND_TAIL)
+    result = build_paste_preview(text, today=date(2026, 12, 19))
+    _assert_ctgoodjobs_listing(result)
+
+
 def test_ctgoodjobs_without_description_heading():
     """CTgoodjobs full-page copy without a Job Description heading falls back to Posted on header."""
     from datetime import date
