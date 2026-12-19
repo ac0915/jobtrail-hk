@@ -91,3 +91,26 @@ def test_dockerfile_starts_main_app():
     dockerfile = (Path(__file__).resolve().parents[1] / 'Dockerfile').read_text(encoding='utf-8')
     assert 'uvicorn main:app' in dockerfile
     assert 'uvicorn personal:app' not in dockerfile
+
+
+def test_pwa_share_target_wiring():
+    import json
+
+    root = Path(__file__).resolve().parents[1]
+    manifest = json.loads((root / 'web' / 'manifest.webmanifest').read_text(encoding='utf-8'))
+    assert manifest['share_target']['action'] == '/profile/my-jobs'
+    assert manifest['share_target']['params'] == {
+        'title': 'share_title', 'text': 'share_text', 'url': 'share_url',
+    }
+    assert {icon['sizes'] for icon in manifest['icons']} == {'192x192', '512x512'}
+    # Install must work from the landing and auth pages too, not only the
+    # jobs page, so every page that links the manifest registers the worker.
+    for page in ('index.html', 'landing.html', 'auth.html'):
+        html = (root / 'web' / page).read_text(encoding='utf-8')
+        assert 'rel="manifest"' in html, page
+        assert 'serviceWorker.register("/sw.js")' in html, page
+    index = (root / 'web' / 'index.html').read_text(encoding='utf-8')
+    # A short app share (title + link) keeps the title in manual mode
+    # instead of dropping it into the blocked server-fetch link flow.
+    assert 'setMode("manual")' in index
+    assert '$("job-title").value = (sharedTitle ||' in index

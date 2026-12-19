@@ -1,5 +1,6 @@
 """Shared parser regressions; no network or database."""
 import pytest
+from datetime import date
 from app.paste_parser import build_paste_preview, split_sections
 
 @pytest.mark.parametrize('heading', ['Requirements', 'Requirements:', 'Requirements：', 'REQUIREMENTS;', 'Requirements；', '• Requirements:'])
@@ -512,3 +513,38 @@ def test_ctgoodjobs_without_description_heading():
     assert 'Hong Kong > Others' not in job['description']
     assert 'Build Java backend services.' in job['responsibilities']
     assert 'Experience with Java.' in job['requirements']
+
+
+def test_jobsdb_chinese_mobile_paste():
+    # Real phone select-all copy from Chinese JobsDB (2026-12-19):
+    # header anchor is 查看所有職位, posted line is 刊登於6 小時前.
+    text = '\n'.join([
+        'Administrator',
+        'Asian Film Awards Academy Limited',
+        '查看所有職位',
+        'To Kwa Wan, Kowloon City District',
+        'Office Management (Administration & Office Support)',
+        'Full time',
+        '登入並填寫期望薪酬，以查看匹配職位',
+        '刊登於6 小時前',
+        'About us',
+        'The Asian Film Awards Academy Limited is a prestigious organisation.',
+        'About the role',
+        'We are seeking a dedicated and organised Administrator.',
+        'Key responsibilities',
+        'Manage daily office operations.',
+        "What we're looking for",
+        'Proven experience in an administrative role.',
+        '解鎖職位分析',
+        '僱主提問',
+        '舉報此招聘廣告',
+    ])
+    result = build_paste_preview(text, today=date(2026, 12, 19))
+    job = result['job']
+    assert result['can_save']
+    assert job['title'] == 'Administrator'
+    assert job['company'] == 'Asian Film Awards Academy Limited'
+    assert job['location'] == 'To Kwa Wan, Kowloon City District'
+    assert job['posted_at'] == '2026-12-19'
+    assert job['source'] == 'JobsDB'
+    assert '解鎖職位分析' not in job['description']
