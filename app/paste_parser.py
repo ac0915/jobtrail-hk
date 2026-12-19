@@ -30,6 +30,9 @@ CTGOODJOBS_NAV = {
     '中文', 'login', 'whatsapp chatbot', 'ptgoodjobs (搵工快)',
     'finance', 'graduate', 'civil service', 'human resources', 'it', 'ngo',
     'tools', 'ai cv analyzer', 'new tab', 'hot courses', '熱門課程',
+    'read and agreed', 'top rm jobs', 'part-time jobs', 'finance jobs',
+    'latest articles', 'hot articles', 'career issues', 'tailor cv',
+    'mock interview questions', 'ai interview question',
     'salary', 'pay', '月薪', '薪酬', '薪資', 'posted', 'date posted', 'posted date',
     'job function', 'job type', 'company',
 }
@@ -135,8 +138,8 @@ def _ct_is_noise(name, k, today):
     return (
         not valid_identity(name)
         or parse_posted_line(name, today) is not None
-        or k in CTGOODJOBS_NAV | HEADER_TAGS
-        or k.startswith(('ptgoodjobs', 'job ref'))
+        or k in CTGOODJOBS_NAV | HEADER_TAGS | REC_HEADINGS
+        or k.startswith(('ptgoodjobs', 'job ref', 'we use cookies'))
         or bool(re.fullmatch(r'[\d.,]+(?:\s*[-–—~to至]\s*[\d.,]+)?', k))
     )
 
@@ -199,8 +202,16 @@ def build_paste_preview(text, source_url=None, today=None):
     names = [row[1] for row in records]
     keys = [row[2] for row in records]
     hint = source_hint(text, source_url)
-    anchor_end = next((i for i, k in enumerate(keys)
-                       if k in REC_HEADINGS or k.startswith(('©', 'copyright ©'))), len(keys))
+    # A recommendation label can also be a navigation shortcut above the
+    # listing (CTgoodjobs shows "Recommended Jobs" in its top shortcuts), so
+    # only a recommendation/footer line after the description heading ends
+    # the listing region; an earlier one must not cut the header off.
+    first_desc = next((i for i, k in enumerate(keys)
+                       if k in DESCRIPTION | RESP | REQ
+                       or k.split(':', 1)[0].strip() in RESP | REQ), None)
+    anchor_floor = first_desc + 1 if first_desc is not None else 0
+    anchor_end = next((i for i in range(anchor_floor, len(keys))
+                       if keys[i] in REC_HEADINGS or keys[i].startswith(('©', 'copyright ©'))), len(keys))
     anchors = []
     for i, k in enumerate(keys[:anchor_end]):
         if k not in DESCRIPTION:
