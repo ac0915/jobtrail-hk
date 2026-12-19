@@ -885,9 +885,16 @@
       .detail-meta { grid-template-columns: 1fr; }
       #detail-dialog { margin: auto; }
 
+      #add-dialog {
+        width: calc(100vw - 12px);
+        height: calc(var(--available-height) - 12px);
+        max-height: calc(var(--available-height) - 12px);
+      }
       .add-header { padding: 14px 16px; }
       .modal-tabs { padding: 10px 16px; }
-      #add-fields { padding: 14px 16px; }
+      #add-fields { padding: 14px 16px; overflow-y: auto; }
+      .tab-panel { height: auto; min-height: 100%; overflow: visible; }
+      #paste-text { min-height: 140px; }
       .add-footer { padding: 10px 16px 14px; }
       #form-error { margin-left: 16px; margin-right: 16px; }
       .date-row .small { display: none; }
@@ -912,6 +919,112 @@
       .tab-panel { gap: 8px; }
       .date-row { margin-bottom: 8px; }
       .modes button { padding: 6px 9px; }
+    }
+
+    /* On-screen keyboard open: visual viewport shrinks but the layout
+       viewport (and max-height media query) may not, so compact the
+       fixed header/tabs/footer and let the fields area scroll. */
+    body.keyboard-open .add-header { padding-top: 8px; padding-bottom: 8px; }
+    body.keyboard-open .add-header h2 { font-size: 18px; }
+    body.keyboard-open .modal-tabs { padding-top: 6px; padding-bottom: 6px; }
+    body.keyboard-open .modal-tabs button { padding-top: 7px; padding-bottom: 7px; }
+    body.keyboard-open #add-fields { padding-top: 10px; padding-bottom: 10px; overflow-y: auto; }
+    body.keyboard-open .tab-panel { height: auto; min-height: 100%; overflow: visible; gap: 8px; }
+    body.keyboard-open .add-footer { padding-top: 8px; padding-bottom: 10px; }
+    body.keyboard-open .date-row { margin-bottom: 8px; }
+    body.keyboard-open .modes button { padding: 6px 9px; }
+
+    /* Phone-first add-job sheet */
+    @media (max-width: 760px) {
+      #add-dialog {
+        width: 100vw;
+        max-width: 100vw;
+        height: var(--available-height);
+        max-height: var(--available-height);
+        margin: 0;
+        border: 0;
+        border-radius: 0;
+      }
+      .add-header { padding: 12px 16px; }
+      .add-header h2 { font-size: 20px; }
+      #close-add {
+        width: 38px;
+        height: 38px;
+        flex: 0 0 auto;
+        font-size: 20px;
+        border-radius: 12px;
+      }
+      .modal-tabs { gap: 8px; padding: 10px 16px; }
+      .modal-tabs button {
+        min-height: 40px;
+        padding: 10px 4px;
+        font-size: 15px;
+        border-radius: 12px;
+      }
+      #add-fields { padding: 16px; }
+      .modes {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .modes button {
+        min-height: 42px;
+        padding: 8px 4px;
+        font-size: 14px;
+        line-height: 1.35;
+        border-radius: 12px;
+      }
+      #add-dialog input,
+      #add-dialog select,
+      #add-dialog textarea { font-size: 16px; }
+      #add-dialog input[type="url"],
+      #add-dialog input[type="text"],
+      #add-dialog input[type="date"] {
+        min-height: 42px;
+        padding: 12px 14px;
+        border-radius: 12px;
+      }
+      #paste-text { min-height: 180px; padding: 14px; border-radius: 12px; }
+      .add-footer {
+        padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+      }
+      .date-row { gap: 12px; margin-bottom: 10px; }
+      .date-row input { flex: 1 1 auto; width: auto; }
+      .footer-buttons {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .footer-buttons button,
+      .footer-buttons select {
+        min-height: 42px;
+        padding: 12px 10px;
+        font-size: 15px;
+        border-radius: 12px;
+      }
+      #retry { margin-right: 0; }
+      #job-status { flex: none; width: auto; }
+      #save-job { grid-column: 1 / -1; font-size: 16px; font-weight: 700; }
+      body.keyboard-open .add-header { padding-top: 8px; padding-bottom: 8px; }
+      body.keyboard-open .modal-tabs button { min-height: 40px; }
+      body.keyboard-open .modes button { min-height: 40px; }
+      body.keyboard-open .footer-buttons button,
+      body.keyboard-open .footer-buttons select { min-height: 40px; }
+      body.keyboard-open #paste-text { min-height: 110px; }
+      /* Whole sheet scrolls as one page: header, tabs, fields and
+         footer all move together, nothing is pinned top or bottom. */
+      #add-dialog { overflow-y: auto; }
+      #add-dialog[open] { display: block; }
+      #add-form { display: block; overflow: visible; }
+      #add-fields { overflow: visible; }
+      .tab-panel { min-height: 0; }
+      #add-job {
+        min-height: 48px;
+        padding: 11px 18px;
+        font-size: 16px;
+        font-weight: 700;
+        border-radius: 16px;
+      }
     }
   </style>
 <style id="jt-approved-workspace">
@@ -1413,11 +1526,19 @@ body,main{background:#fbfdfb!important;color:#203a32!important}.site-header{back
       document.documentElement.style.setProperty(
         "--available-height", height + "px"
       );
+      document.body.classList.toggle("keyboard-open", height < 580);
     }
 
     updateAvailableHeight();
     window.addEventListener("resize", updateAvailableHeight);
     window.visualViewport?.addEventListener("resize", updateAvailableHeight);
+
+    document.addEventListener("focusin", event => {
+      if (!event.target.closest?.("#add-dialog")) return;
+      setTimeout(() => {
+        event.target.scrollIntoView({ block: "center", behavior: "smooth" });
+      }, 250);
+    });
 
     const path = location.pathname.replace(/\/+$/, "") || "/";
     const page = path === "/profile"
