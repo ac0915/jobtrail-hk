@@ -24,7 +24,19 @@ OTHER = {'benefits', 'fringe benefits', 'how to apply', 'nice to have', 'what we
 NAV = {'skip to content', 'jobsdb', 'indeed', 'ctgoodjobs', 'english', 'sign in', 'sign out', 'register', 'employer site', 'job search', 'people search', 'career advice', 'companies', 'graduates', 'new', 'view all jobs', 'featured jobs', 'unlock job insights', 'employer questions', 'explore site', '主頁', '公司評論', '薪資指南', '履歷', '登入', '保存職位', 'save', 'save job', 'report', 'print', 'channels', 'ptgoodjobs'}
 APPLY = {'立即申請', '立即申请', '立即應徵', '直接申請', '透過公司網站應徵', '透過公司網站申請', '通过公司网站申请', '在公司網站申請', 'apply now', 'apply on company site', 'apply on company website', 'apply on employer site', 'apply on employer website'}
 HEADER_TAGS = {'full time', 'part time', 'contract', 'permanent', 'temporary', 'freelance', 'internship', 'full-time', 'part-time', 'fresh graduate', '全職', '兼職', '合約', '永久', '臨時', '實習'}
-REC_HEADINGS = {'unlock job insights', 'employer questions', 'featured jobs', 'recommended jobs', 'similar jobs', 'more jobs', 'jobs you may also like', 'jobs you might also like', 'people also viewed', '推薦職位', '相關職位', '類似職位'}
+REC_HEADINGS = {'unlock job insights', 'employer questions', 'featured jobs', 'recommended jobs', 'similar jobs', 'more jobs', 'jobs you may also like', 'jobs you might also like', 'people also viewed', 'hot courses', '熱門課程', '推薦職位', '相關職位', '類似職位'}
+CTGOODJOBS_NAV = {
+    'career kit', 'company profiles', 'learning', 'resources', 'videos',
+    '中文', 'login', 'whatsapp chatbot', 'ptgoodjobs (搵工快)',
+    'finance', 'graduate', 'civil service', 'human resources', 'it', 'ngo',
+    'tools', 'ai cv analyzer', 'new tab', 'hot courses', '熱門課程',
+    'salary', 'pay', '月薪', '薪酬', '薪資', 'posted', 'date posted', 'posted date',
+    'job function', 'job type', 'company',
+}
+CT_BODY_HEADINGS = DESCRIPTION | RESP | REQ | REC_HEADINGS | {
+    'job highlights', 'highlights', 'about the role', 'about the job',
+    'more information', '更多資料', 'skills', '技能', 'benefits', '福利',
+}
 MISSING_PAY = {'未提供薪酬資料', '未提供薪資', '薪酬資料未提供', 'salary not provided', 'pay not provided'}
 FOOTERS = ('our office is at ', 'major stops of company coach', 'personal data collected', 'talent acquisition based on ', 'interested parties ', 'interested applicants ', 'where appropriate, applicants ', 'hkex is committed as an equal opportunity employer', 'a three-year employment contract ', 'remuneration will ', 'we offer attractive ', 'fringe benefits to ')
 
@@ -119,6 +131,63 @@ def parse_posted(lines, today):
             return parsed
     return None
 
+def _ct_is_noise(name, k, today):
+    return (
+        not valid_identity(name)
+        or parse_posted_line(name, today) is not None
+        or k in CTGOODJOBS_NAV | HEADER_TAGS
+        or k.startswith(('ptgoodjobs', 'job ref'))
+        or bool(re.fullmatch(r'[\d.,]+(?:\s*[-–—~to至]\s*[\d.,]+)?', k))
+    )
+
+def _ct_looks_like_prose(name):
+    stripped = name.strip()
+    if re.search(r'[.。]$', stripped) and not re.search(r'\b(?:ltd|inc|corp|co|llc)\.$', stripped, re.I):
+        return True
+    return len(stripped.split()) > 14
+
+def _pick_ct_pair(cands, keys, from_end=True):
+    if not cands:
+        return None, None
+    if from_end:
+        company_idx = cands[-1]
+        title_idx = next((idx for idx in reversed(cands[:-1]) if keys[idx] != keys[company_idx]), None)
+        return title_idx, company_idx
+    title_idx = cands[0]
+    company_idx = next((idx for idx in cands[1:] if keys[idx] != keys[title_idx]), None)
+    return title_idx, company_idx
+
+def _resolve_ct_header(lower, desc_idx, anchor_end, names, keys, today):
+    """Find (title, company, metadata, anchor_start) in a CTgoodjobs header regardless of line order."""
+    before_cands = [j for j in range(lower, desc_idx) if not _ct_is_noise(names[j], keys[j], today)]
+    title_idx, company_idx = _pick_ct_pair(before_cands, keys, from_end=True)
+    header_end = desc_idx
+    anchor_start = desc_idx
+    if title_idx is None or company_idx is None:
+        after_limit = next(
+            (j for j in range(desc_idx + 1, min(anchor_end, desc_idx + 25))
+             if keys[j] in CT_BODY_HEADINGS or keys[j].split(':', 1)[0].strip() in CT_BODY_HEADINGS),
+            min(anchor_end, desc_idx + 25),
+        )
+        after_cands = [
+            j for j in range(desc_idx + 1, after_limit)
+            if not _ct_is_noise(names[j], keys[j], today) and not _ct_looks_like_prose(names[j])
+        ]
+        if len({keys[j] for j in after_cands}) >= 2:
+            title_idx, company_idx = _pick_ct_pair(after_cands, keys, from_end=False)
+            header_end = after_limit
+            anchor_start = max(desc_idx, company_idx)
+        elif before_cands and after_cands:
+            t_idx, c_idx = _pick_ct_pair([before_cands[-1]] + after_cands, keys, from_end=False)
+            if t_idx is not None and c_idx is not None:
+                title_idx, company_idx = t_idx, c_idx
+                header_end = after_limit
+                anchor_start = max(desc_idx, company_idx)
+    if title_idx is None or company_idx is None:
+        return None, None, names[lower:desc_idx], desc_idx
+    metadata = [names[j] for j in range(lower, header_end) if j not in (title_idx, company_idx)]
+    return names[title_idx], clean_company(names[company_idx]), metadata, anchor_start
+
 def build_paste_preview(text, source_url=None, today=None):
     if today is None:
         today = datetime.now(timezone(timedelta(hours=8))).date()
@@ -151,26 +220,32 @@ def build_paste_preview(text, source_url=None, today=None):
         title = company = location = None
         metadata = []
         kind = None
+        anchor_start = i
         if overview or k == '工作內容' or (hint == 'CTgoodjobs' and k in DESCRIPTION):
             kind = 'CTgoodjobs'
-            stop = apply if apply is not None and apply >= i - 5 else i
-            if stop >= 2 and all(valid_identity(s) for s in names[stop - 2:stop]):
-                title, company = names[stop - 2:stop]
-                metadata = names[stop:i]
+            if hint == 'CTgoodjobs':
+                title, company, metadata, anchor_start = _resolve_ct_header(
+                    lower, i, anchor_end, names, keys, today
+                )
             else:
-                cursor = stop - 1
-                while cursor >= lower and (
-                    is_salary(names[cursor])
-                    or parse_posted_line(names[cursor], today) is not None
-                    or keys[cursor] in APPLY | NAV | HEADER_TAGS
-                    or keys[cursor].startswith('job ref')
-                ):
-                    cursor -= 1
-                metadata = names[cursor + 1:i]
-                if cursor >= 1:
-                    pair = (names[cursor - 1], names[cursor])
-                    if all(valid_identity(s) for s in pair) and pair[0] != pair[1]:
-                        title, company = pair
+                stop = apply if apply is not None and apply >= i - 5 else i
+                if stop >= 2 and all(valid_identity(s) for s in names[stop - 2:stop]):
+                    title, company = names[stop - 2:stop]
+                    metadata = names[stop:i]
+                else:
+                    cursor = stop - 1
+                    while cursor >= lower and (
+                        is_salary(names[cursor])
+                        or parse_posted_line(names[cursor], today) is not None
+                        or keys[cursor] in APPLY | NAV | HEADER_TAGS
+                        or keys[cursor].startswith('job ref')
+                    ):
+                        cursor -= 1
+                    metadata = names[cursor + 1:i]
+                    if cursor >= 1:
+                        pair = (names[cursor - 1], names[cursor])
+                        if all(valid_identity(s) for s in pair) and pair[0] != pair[1]:
+                            title, company = pair
         elif apply is not None:
             kind = 'Indeed'
             # Choose identity next to the selected listing, never metadata from recommendations.
@@ -205,35 +280,46 @@ def build_paste_preview(text, source_url=None, today=None):
             continue
         if anchors and apply is None and not overview and k != '工作內容':
             continue
-        anchors.append({'start': i, 'title': title, 'company': company, 'location': location,
+        anchors.append({'start': anchor_start, 'title': title, 'company': company, 'location': location,
                         'metadata': metadata, 'kind': kind})
     if not anchors and hint == 'CTgoodjobs':
-        # CTgoodjobs header without a description heading: title / company / [salary] / "Posted on ...".
-        for pos in range(anchor_end):
-            if parse_posted_line(names[pos], today) is None:
-                continue
-            cursor = pos - 1
-            while cursor >= 0 and (
-                is_salary(names[cursor])
-                or keys[cursor] in APPLY | NAV | HEADER_TAGS
-                or keys[cursor].startswith('job ref')
-            ):
-                cursor -= 1
-            if cursor < 1:
-                continue
-            title_cand, company_cand = names[cursor - 1], clean_company(names[cursor])
-            if not (valid_identity(title_cand) and valid_identity(company_cand)) or title_cand == company_cand:
-                continue
-            body_start = next(
-                (i for i in range(pos + 1, min(anchor_end, pos + 15))
-                 if keys[i] in DESCRIPTION | RESP | REQ | {'job highlights', 'highlights', 'about the role', 'about the job'}
-                 or keys[i].split(':', 1)[0].strip() in RESP | REQ | {'about the role', 'about the job', 'job highlights'}),
-                pos + 1,
-            )
-            metadata = names[cursor + 1:body_start]
-            anchors.append(dict(start=body_start - 1, title=title_cand, company=company_cand,
-                                location=None, metadata=metadata, kind='CTgoodjobs'))
-            break
+        # CTgoodjobs header without a description heading: tolerate posted/actions in any order before body.
+        body_start = next(
+            (i for i in range(anchor_end)
+             if keys[i] in DESCRIPTION | RESP | REQ | {'job highlights', 'highlights', 'about the role', 'about the job'}
+             or keys[i].split(':', 1)[0].strip() in RESP | REQ | {'about the role', 'about the job', 'job highlights'}),
+            None,
+        )
+        if body_start is not None and any(
+            parse_posted_line(names[j], today) is not None or keys[j] in APPLY | {'report', 'print', 'save job'}
+            for j in range(body_start)
+        ):
+            cands = [j for j in range(body_start) if not _ct_is_noise(names[j], keys[j], today)]
+            title_idx, company_idx = _pick_ct_pair(cands, keys, from_end=True)
+            if title_idx is not None and company_idx is not None:
+                metadata = [names[j] for j in range(body_start) if j not in (title_idx, company_idx)]
+                anchors.append(dict(start=body_start - 1, title=names[title_idx],
+                                    company=clean_company(names[company_idx]),
+                                    location=None, metadata=metadata, kind='CTgoodjobs'))
+        if not anchors:
+            for pos in range(anchor_end):
+                if parse_posted_line(names[pos], today) is None:
+                    continue
+                cands = [j for j in range(pos) if not _ct_is_noise(names[j], keys[j], today)]
+                title_idx, company_idx = _pick_ct_pair(cands, keys, from_end=True)
+                if title_idx is None or company_idx is None:
+                    continue
+                fallback_end = next(
+                    (i for i in range(pos + 1, min(anchor_end, pos + 15))
+                     if keys[i] in DESCRIPTION | RESP | REQ | {'job highlights', 'highlights', 'about the role', 'about the job'}
+                     or keys[i].split(':', 1)[0].strip() in RESP | REQ | {'about the role', 'about the job', 'job highlights'}),
+                    pos + 1,
+                )
+                metadata = [names[j] for j in range(fallback_end) if j not in (title_idx, company_idx)]
+                anchors.append(dict(start=fallback_end - 1, title=names[title_idx],
+                                    company=clean_company(names[company_idx]),
+                                    location=None, metadata=metadata, kind='CTgoodjobs'))
+                break
     if not anchors:
         # JobsDB listing header: title / company / "View all jobs" / location.
         # Anchoring here avoids the site navigation a full-page copy starts with.
@@ -284,7 +370,10 @@ def build_paste_preview(text, source_url=None, today=None):
         source = None
         warnings.append('來源線索不一致，請確認。 / Conflicting source hints; please check.')
     start = chosen['start'] + 1 if chosen else 0
-    while start < len(keys) and keys[start] in DESCRIPTION | {'company overview'}:
+    skip_leading = DESCRIPTION | {'company overview'}
+    if kind == 'CTgoodjobs':
+        skip_leading = skip_leading | APPLY | {'report', 'print', 'save', 'save job'}
+    while start < len(keys) and keys[start] in skip_leading:
         start += 1
     end = len(records)
     if chosen:
