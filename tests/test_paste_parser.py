@@ -192,34 +192,68 @@ def test_indeed_hk_full_page_copy():
 
 
 def test_ctgoodjobs_full_page_copy():
-    """Full-page copy of CTgoodjobs with salary in title, no location, and recommendations."""
+    """Full-page copy of CTgoodjobs matching the real live structure."""
     from datetime import date
 
     text = '\n'.join([
+        'Career Kit',
+        'Company Profiles',
+        'Learning',
+        'Resources',
+        'Videos',
         'Channels',
-        'PTgoodjobs',
+        '中文',
+        'Login',
+        'Register',
+        'Employer Site',
+        'PTgoodjobs (搵工快)',
+        'WhatsApp Chatbot',
         'Finance',
         'Graduate',
+        'Civil Service',
+        'Human Resources',
+        'IT',
+        'NGO',
+        'Tools',
+        'AI CV Analyzer',
         'Java Programmer / Software Developer ($33K - $48K)',
         'CL Technical Services Limited',
-        '38,000 - 48,000 / month',
         'Posted on 16d ago',
+        'Report',
+        'Print',
         'Apply Now',
-        'Save',
-        'Job Description',
+        'Save Job',
+        'Jobs Description',
+        'Company Overview',
         'Responsibilities:',
         'Design, develop, and maintain Java enterprise applications.',
         'Collaborate with business analysts and QA teams.',
         'Requirements:',
         'Degree in Computer Science or equivalent.',
         '3+ years experience in Java and Spring Boot.',
+        'Skills',
+        'Java',
+        'Spring Boot',
+        'SQL',
+        'More Information',
+        'Salary',
+        '38,000 - 48,000 / month',
+        'Benefits',
+        'Medical insurance',
+        'Performance bonus',
+        'Job Function',
+        'Information Technology > Software Development',
         'Recommended Jobs',
         'Backend Engineer',
         'Currenxie',
         'Hong Kong > Others',
         '50,000 - 65,000 / month',
         'Posted on 2d ago',
-        '© Copyright 2026 Career Times Online Limited.',
+        'Software Engineer',
+        'Example Tech Limited',
+        'Central',
+        '40,000 - 55,000 / month',
+        '© Copyright 2026 Career Times Online Limited',
     ])
     result = build_paste_preview(text, today=date(2026, 12, 19))
     job = result['job']
@@ -230,12 +264,16 @@ def test_ctgoodjobs_full_page_copy():
     assert '38,000 - 48,000' in (job['salary'] or '')
     assert job['posted_at'] == '2026-12-03'
     assert job['source'] == 'CTgoodjobs'
+    assert 'Career Kit' not in job['description']
     assert 'Channels' not in job['description']
+    assert 'AI CV Analyzer' not in job['description']
     assert 'Currenxie' not in job['description']
     assert 'Hong Kong > Others' not in job['description']
+    assert 'Central' not in job['description']
     assert 'Career Times' not in job['description']
     assert 'Java enterprise applications' in job['responsibilities']
     assert 'Spring Boot' in job['requirements']
+    assert 'Medical insurance' not in job['requirements']
 
 
 def test_ctgoodjobs_without_description_heading():
