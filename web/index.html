@@ -2966,7 +2966,11 @@ body,main{background:#fbfdfb!important;color:#203a32!important}.site-header{back
           const shareLines = sharedText.replace(sharedUrl, "")
             .split("\n").map(s => s.trim()).filter(Boolean);
           let shareLine = shareLines.find(s =>
-            /^我在\s*Jobsdb\s*上為你找到/i.test(s)) ||
+            /^我在\s*Jobsdb\s*上為你找到[^：:]*[：:]/i.test(s)) ||
+            shareLines.find(s => /\s+at\s+/i.test(s) &&
+              !/^我在\s*Jobsdb\s*上為你找到/i.test(s)) ||
+            shareLines.find(s =>
+              !/^我在\s*Jobsdb\s*上為你找到/i.test(s)) ||
             sharedTitle || shareLines[0] || "";
           shareLine = shareLine.replace(
             /^我在\s*Jobsdb\s*上為你找到[^：:]*[：:]\s*/i, "");
