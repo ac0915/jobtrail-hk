@@ -13,6 +13,7 @@ from app.imports import router as imports_router
 from app.jobs import MULTI_USER_ENABLED, router as jobs_router
 BASE_DIR = Path(__file__).resolve().parent
 WEB_FILE = BASE_DIR / "web" / "index.html"
+AUTH_FILE = BASE_DIR / "web" / "auth.html"
 VERIFY_EMAIL_FILE = BASE_DIR / "web" / "verify-email.html"
 FORGOT_PASSWORD_FILE = BASE_DIR / "web" / "forgot-password.html"
 RESET_PASSWORD_FILE = BASE_DIR / "web" / "reset-password.html"
@@ -46,12 +47,15 @@ def page_response(path: Path, missing_message: str, media_type: str = "text/html
     if not path.is_file():
         raise HTTPException(status_code=500, detail=missing_message)
     return FileResponse(path, media_type=media_type)
+@app.get("/healthz", include_in_schema=False)
+def healthz():
+    return {"status": "ok"}
 @app.get("/login", include_in_schema=False)
 async def login_page():
-    return FileResponse("web/auth.html")
+    return page_response(AUTH_FILE, "Auth page missing: create web/auth.html.")
 @app.get("/register", include_in_schema=False)
 async def register_page():
-    return FileResponse("web/auth.html")
+    return page_response(AUTH_FILE, "Auth page missing: create web/auth.html.")
 @app.get("/", include_in_schema=False)
 def home_page():
     if not MULTI_USER_ENABLED:

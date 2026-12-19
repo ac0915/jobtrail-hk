@@ -117,7 +117,7 @@ Dockerfile         Container image for deployment
 | `POST /imports/paste` | Build a preview from pasted listing text |
 | `POST /cover-letter/extract` | Extract text from a DOCX or PDF cover letter |
 | `GET /api-info`, `GET /docs`, `GET /test-docs` | API information and interactive documentation |
-| `GET /healthz` | Health check (single-owner mode only; not available on the live multi-user site) |
+| `GET /healthz` | Health check (`{"status": "ok"}`, available in both multi-user and single-owner modes) |
 
 ### Job import
 
@@ -164,7 +164,7 @@ Verification and password-reset emails are sent through the Gmail API with an au
 ### Run modes
 
 - **Multi-user mode (live):** the public site linked at the top of this README runs in multi-user mode with `MULTI_USER_ENABLED=true`, enabling registration, email verification and password reset. See `docs/multi-user-upgrade.md`.
-- **Single-owner mode (legacy):** `personal.py` wraps the app with one login configured by `python personal.py --setup`. The Dockerfile starts `personal:app`. Sessions last 12 hours and are reset when the process restarts, so it needs a single worker. The older single-owner deployment is not the public site.
+- **Single-owner mode (legacy):** `personal.py` wraps the app with one login configured by `python personal.py --setup`. The Dockerfile now starts `main:app` for the live multi-user deployment; override the command with `uvicorn personal:app --host 0.0.0.0 --port ${PORT:-8000}` if running legacy single-owner mode. Sessions last 12 hours and are reset when the process restarts, so it needs a single worker. The older single-owner deployment is not the public site.
 
 ### Configuration
 
@@ -187,8 +187,11 @@ Copy `.env.example` to `.env` and fill in private values. Never commit `.env` or
 ```bash
 pip install -r requirements.txt
 # Fresh database: apply the base schema, then every migration in order.
+# Note: 006_jt_jobs.sql checks that the owner email exists in jt_users first.
 psql -d jobtrail_hk -f db/schema.sql
-for f in db/migrations/00*.sql; do psql -d jobtrail_hk -f "$f"; done
+for f in db/migrations/00[1-5]*.sql; do psql -d jobtrail_hk -f "$f"; done
+# Create the owner account in jt_users before applying db/migrations/006_jt_jobs.sql.
+psql -d jobtrail_hk -f db/migrations/006_jt_jobs.sql
 python personal.py --setup
 python -m uvicorn personal:app --reload
 ```

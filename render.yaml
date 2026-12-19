@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: jobtrail-hk-staging
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    branch: main
+    healthCheckPath: /healthz
+    envVars:
+      - key: MULTI_USER_ENABLED
+        value: "true"
+      - key: APP_ENV
+        value: "production"
+      - key: DATABASE_URL
+        sync: false
+      - key: APP_BASE_URL
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: GMAIL_TOKEN_JSON
+        sync: false
