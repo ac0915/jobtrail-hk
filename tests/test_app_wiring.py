@@ -136,6 +136,25 @@ def test_pwa_share_target_parser():
     fn_js = _extract_parse_shared_job_js()
 
     cases = [
+        # Real JobsDB app payload (user screenshot 2026-12-20):
+        # share_text = 在 Jobsdb 上查看此職位：<title> 從 <company> 至 <url>
+        (
+            '我在 Jobsdb 上為你找到此職位',
+            '在 Jobsdb 上查看此職位：Software Engineer (C / C++ Preferred) '
+            '(Fresh Graduate / IANG Holder Is Welcome) 從 ASMPT Technology '
+            'Hong Kong Limited 至 https://hk.jobsdb.com/job/91482013'
+            '?tracking=SHR-AND-SharedJob-asia-1',
+            '',
+            {
+                'mode': 'manual',
+                'title': 'Software Engineer (C / C++ Preferred) '
+                         '(Fresh Graduate / IANG Holder Is Welcome)',
+                'company': 'ASMPT Technology Hong Kong Limited',
+                'url': 'https://hk.jobsdb.com/job/91482013'
+                       '?tracking=SHR-AND-SharedJob-asia-1',
+                'isGenericOnly': False,
+            },
+        ),
         # Simulated payload
         (
             '我在 Jobsdb 上為你找到這份工作',
