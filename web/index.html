@@ -3017,7 +3017,7 @@ body,main{background:#fbfdfb!important;color:#203a32!important}.site-header{back
         /^(?:快來|快来|歡迎|欢迎)?(?:看看|查看|瀏覽|浏览)(?:我在)?\s*jobs\s*db\s*(?:上)?(?:的|找到的)?(?:這份|这份|這個|这个|這則|这则|此|一份|呢份)?(?:好)?(?:工作|職位|职位|職缺|职缺|空缺|招聘|崗位|岗位|機會|机会|好工|工)?(?:[！!。，,、；;：:\s|｜—–\-]+|$)/i,
         /^(?:快來|快来)?(?:看看|查看|立即申請|立即申请|點擊查看|点击查看)(?:這份|这份|這個|这个|此)?(?:工作|職位|职位|職缺|职缺|詳情|详情|連結|连结|更多)?(?:[！!。，,、；;：:\s|｜—–\-]+|$)/i,
         /^(?:可能適合你|可能适合你|覺得很適合你|觉得很适合你|推薦給你|推荐给你)(?:[！!。，,、；;：:\s|｜—–\-]+|$)/i,
-        /^(?:在|於|于)\s*jobs\s*db\s*(?:上)?(?:看到|找到|分享)(?:的)?(?:這份|这份|這個|这个|此)?(?:工作|職位|职位|職缺|职缺|機會|机会)?(?:[！!。，,、；;：:\s|｜—–\-]+|$)/i,
+        /^(?:在|於|于)\s*jobs\s*db\s*(?:上)?(?:看到|找到|分享|查看|瀏覽|浏览)(?:的)?(?:這份|这份|這個|这个|此)?(?:工作|職位|职位|職缺|职缺|機會|机会)?(?:[！!。，,、；;：:\s|｜—–\-]+|$)/i,
         /^(?:分享|與你分享|与你分享)\s*jobs\s*db\s*(?:工作|職位|职位|職缺|职缺)?(?:[！!。，,、；;：:\s|｜—–\-]+|$)/i,
         /^jobs\s*db\s*(?:上)?(?:的)?(?:這份|这份|這個|这个)?(?:工作|職位|职位|職缺|职缺)(?:[！!。，,、；;：:\s|｜—–\-]+|$)/i
       ];
@@ -3056,6 +3056,16 @@ body,main{background:#fbfdfb!important;color:#203a32!important}.site-header{back
       };
 
       const splitTitleCompany = line => {
+        // Real JobsDB app share_text:
+        // 在 Jobsdb 上查看此職位：<title> 從 <company> 至 <url>
+        // (URL already stripped, leaving a trailing 至.)
+        const zhFromMatch = line.match(/^(.+?)\s*[從从]\s+(.+?)(?:\s*[至到]\s*)?$/);
+        if (zhFromMatch && companyHintRe.test(zhFromMatch[2])) {
+          return {
+            title: zhFromMatch[1].trim(),
+            company: zhFromMatch[2].trim()
+          };
+        }
         const atMatch = line.match(/^(.+)\s+at\s+(.+)$/i);
         if (atMatch) {
           const left = atMatch[1].trim();
